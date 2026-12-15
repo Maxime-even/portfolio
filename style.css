@@ -5,7 +5,7 @@
   --muted: #b6b5ad;
   --link: #aac3e7;
   --rule: #50514e;
-  --reading-width: 43rem;
+  --reading-width: 45.5rem;
 }
 
 * {
@@ -16,7 +16,7 @@ body {
   margin: 0;
   background: var(--paper);
   color: var(--ink);
-  font: 1.1875rem / 1.55 Georgia, "Times New Roman", serif;
+  font: 1.125rem / 1.55 Georgia, "Times New Roman", serif;
 }
 
 .column {
@@ -85,6 +85,21 @@ a:focus-visible {
   outline-offset: 0.2em;
 }
 
+.intro {
+  display: flow-root;
+}
+
+.intro p:last-child {
+  margin-bottom: 0;
+}
+
+.intro-portrait {
+  float: left;
+  width: clamp(7.5rem, 15vw, 10rem);
+  height: auto;
+  margin: 0.25rem 1.15rem 0.5rem 0;
+}
+
 .projects {
   margin-top: 2rem;
   padding-top: 1.6rem;
@@ -145,7 +160,7 @@ a:focus-visible {
 @media (min-width: 42rem) {
   .portfolio-home {
     --column-start: max(1.5rem, calc(50% - var(--reading-width) / 2));
-    --column-fit: min(var(--reading-width), calc(100% - var(--column-start) - 13.5rem));
+    --column-fit: min(var(--reading-width), calc(100% - var(--column-start) - 12.5rem));
   }
 
   .portfolio-home .column {
@@ -186,7 +201,7 @@ a:focus-visible {
 
 @media (min-width: 74rem) {
   .portfolio-home {
-    --column-fit: min(var(--reading-width), calc(100% - var(--column-start) - 14.25rem));
+    --column-fit: min(var(--reading-width), calc(100% - var(--column-start) - 14rem));
   }
 }
 
@@ -201,5 +216,10 @@ a:focus-visible {
 
   main {
     padding-top: 1.8rem;
+  }
+
+  .intro-portrait {
+    width: min(33%, 7.5rem);
+    margin-right: 0.85rem;
   }
 }
