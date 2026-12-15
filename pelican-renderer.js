@@ -6,6 +6,7 @@
  */
 
 export const PELICAN_HALF_HEIGHT = 3.31;
+export const PELICAN_WHEELBASE = 3.2;
 
 export function createPelicanRenderer(screen) {
   const TAU=Math.PI*2, sqrt=Math.sqrt, sin=Math.sin, cos=Math.cos, abs=Math.abs, min=Math.min, max=Math.max, floor=Math.floor, atan2=Math.atan2;
@@ -67,10 +68,13 @@ export function createPelicanRenderer(screen) {
   function smin(a,b,k){ const h=max(k-abs(a-b),0)/k; return min(a,b)-h*h*k*0.25; }
 
   /* ---------------- rig geometry constants ---------------- */
-  const RWX=-1.6, FWX=1.6, WY=1.0, BBX=-0.1, BBY=0.95, NKX=0.58, NKY=4.35, CRANK=0.42, GEAR=1.6;
+  const RWX=-PELICAN_WHEELBASE/2, FWX=PELICAN_WHEELBASE/2, WY=1.0, BBX=-0.1, BBY=0.95, NKX=0.58, NKY=4.35, CRANK=0.42, GEAR=1.6;
   /* per-frame pose */
   let BOB=0, P1X=0,P1Y=0,P2X=0,P2Y=0, K1X=0,K1Y=0,K2X=0,K2Y=0;
   let RLc=1, RLs=0, TAILF=0, REARON=false;
+  let steerCos=1, steerSin=0;
+  // The axis runs down the head tube and fork, with the axle slightly ahead of it.
+  const steeringAxis = y => 1.15 + (2.5-y)*0.27;
   let HYc=1,HYs=0,HPc=1,HPs=0, BOc=1,BOs=0, SAG=0, CREST=0, FWAG=0, BLINK=false;
   const SC=[]; for(let i=0;i<7;i++) SC.push([0,0,0]);
 
@@ -79,6 +83,9 @@ export function createPelicanRenderer(screen) {
     // Transform the world point into the tilted bike's local coordinates.
     const y=y0*RLc+z0*RLs, z=-y0*RLs+z0*RLc;
     const az=abs(z);
+    const pivot=steeringAxis(y), offsetX=x-pivot;
+    const fx=pivot+offsetX*steerCos+z*steerSin;
+    const fz=-offsetX*steerSin+z*steerCos, afz=abs(fz);
     let best=1e9, m=0, d, bd;
 
     /* rear wheel */
@@ -90,11 +97,11 @@ export function createPelicanRenderer(screen) {
       d=max(sqrt(dx*dx+dy*dy)-0.125,abs(z-0.12)-0.016); if(d<best){best=d;m=22;}
     }
     /* front wheel */
-    bd=sBox(x-FWX,y-WY,z,1.06,1.06,0.16);
+    bd=sBox(fx-FWX,y-WY,fz,1.06,1.06,0.16);
     if (bd>0.2){ if(bd<best){best=bd;m=0;} } else {
-      const dx=x-FWX, dy=y-WY;
-      d=sTorZ(dx,dy,z,0.95,0.078); if(d<best){best=d;m=13;}
-      d=sCone(dx,dy,z,0,0,-0.12,0,0,0.12,0.06,0.06); if(d<best){best=d;m=14;}
+      const dx=fx-FWX, dy=y-WY;
+      d=sTorZ(dx,dy,fz,0.95,0.078); if(d<best){best=d;m=13;}
+      d=sCone(dx,dy,fz,0,0,-0.12,0,0,0.12,0.06,0.06); if(d<best){best=d;m=14;}
     }
     /* frame, saddle, bars, cranks */
     bd=sBox(x-0.03,y-1.7,z,1.72,1.3,0.58);
@@ -105,20 +112,20 @@ export function createPelicanRenderer(screen) {
       d=min(d,sCone(x,y,z,1.15,2.5,0,1.29,1.96,0,0.078,0.078));
       d=min(d,sCone(x,y,az,BBX,BBY,0.07,RWX,WY,0.1,0.042,0.03));
       d=min(d,sCone(x,y,az,-0.47,2.25,0.04,RWX,WY,0.1,0.036,0.03));
-      d=min(d,sCone(x,y,az,1.29,1.97,0.06,1.46,1.45,0.11,0.046,0.04));
-      d=min(d,sCone(x,y,az,1.46,1.45,0.11,FWX,WY,0.11,0.04,0.034));
+      d=min(d,sCone(fx,y,afz,1.29,1.97,0.06,1.46,1.45,0.11,0.046,0.04));
+      d=min(d,sCone(fx,y,afz,1.46,1.45,0.11,FWX,WY,0.11,0.04,0.034));
       if(d<best){best=d;m=12;}
       d=sCone(x,y,z,-0.5,2.4,0,-0.53,2.58,0,0.036,0.036);
-      d=min(d,sCone(x,y,z,1.15,2.48,0,1.1,2.8,0,0.042,0.04));
-      d=min(d,sCone(x,y,z,1.1,2.8,-0.42,1.1,2.8,0.42,0.036,0.036));
-      d=min(d,sSph(x-1.06,y-2.885,z-0.27,0.056));
+      d=min(d,sCone(fx,y,fz,1.15,2.48,0,1.1,2.8,0,0.042,0.04));
+      d=min(d,sCone(fx,y,fz,1.1,2.8,-0.42,1.1,2.8,0.42,0.036,0.036));
+      d=min(d,sSph(fx-1.06,y-2.885,fz-0.27,0.056));
       d=min(d,sSph(x-1.37,y-2.2,z,0.078));
       d=min(d,sCone(x,y,z,BBX,BBY,-0.11,BBX,BBY,0.11,0.07,0.07));
       d=min(d,sCone(x,y,z,BBX,BBY,0.15,P1X,P1Y,0.27,0.036,0.03));
       d=min(d,sCone(x,y,z,BBX,BBY,-0.15,P2X,P2Y,-0.27,0.036,0.03));
       d=min(d,sCone(x,y,z,1.6,2.3,0,1.38,2.06,0,0.026,0.026));
       if(d<best){best=d;m=14;}
-      d=sCone(x,y,az,1.1,2.8,0.42,0.9,2.84,0.5,0.048,0.048);
+      d=sCone(fx,y,afz,1.1,2.8,0.42,0.9,2.84,0.5,0.048,0.048);
       d=min(d,sBox(x-P1X,y-P1Y,z-0.34,0.1,0.022,0.07));
       d=min(d,sBox(x-P2X,y-P2Y,z+0.34,0.1,0.022,0.07));
       if(d<best){best=d;m=16;}
@@ -215,13 +222,18 @@ export function createPelicanRenderer(screen) {
   function headX(lx,ly,lz,out){ const x1=lx*HPc-ly*HPs, y1=lx*HPs+ly*HPc, x2=x1*HYc+lz*HYs, z2=-x1*HYs+lz*HYc;
     return rigX(x2+NKX,y1+NKY+BOB,z2,out); }
 
-  /* Parallel rays keep the ground-to-pixel scale constant as the bike changes heading. */
+  function frontX(x,y,z,out) {
+    const pivot=steeringAxis(y), offsetX=x-pivot;
+    return rigX(pivot+offsetX*steerCos-z*steerSin, y, offsetX*steerSin+z*steerCos, out);
+  }
+
+  /* Perspective rays show the front and rear wheels at different depths. */
   let RO = [0, 0, 0], FWD = [0, 0, -1], RGT = [1, 0, 0], UPV = [0, 1, 0];
-  const TGT = [0, 2.57, 0];
+  const TGT = [0, 2.57, 0], CAMERA_DISTANCE = 9.5;
+  const TANF = PELICAN_HALF_HEIGHT / CAMERA_DISTANCE;
   function setCamera(yaw, pitch) {
-    const distance = 7.7;
     const cp = cos(pitch), sp = sin(pitch), cy = cos(yaw), sy = sin(yaw);
-    RO = [TGT[0] + distance * cp * sy, TGT[1] + distance * sp, distance * cp * cy];
+    RO = [TGT[0] + CAMERA_DISTANCE * cp * sy, TGT[1] + CAMERA_DISTANCE * sp, CAMERA_DISTANCE * cp * cy];
     FWD = [-cp * sy, -sp, -cp * cy];
     RGT = [cy, 0, -sy];
     UPV = [-sp * sy, cp, -sp * cy];
@@ -230,8 +242,9 @@ export function createPelicanRenderer(screen) {
   function proj(x,y,z){
     const dx=x-RO[0], dy=y-RO[1], dz=z-RO[2], zc=dx*FWD[0]+dy*FWD[1]+dz*FWD[2];
     if (zc<0.3) return null;
-    const xView=dx*RGT[0]+dy*RGT[1]+dz*RGT[2], yView=dx*UPV[0]+dy*UPV[1]+dz*UPV[2];
-    return [((xView/(PELICAN_HALF_HEIGHT*ASP))+1)*COLS/2-0.5, (1-yView/PELICAN_HALF_HEIGHT)*ROWS/2-0.5, zc];
+    const xView=(dx*RGT[0]+dy*RGT[1]+dz*RGT[2])/zc;
+    const yView=(dx*UPV[0]+dy*UPV[1]+dz*UPV[2])/zc;
+    return [((xView/(TANF*ASP))+1)*COLS/2-0.5, (1-yView/TANF)*ROWS/2-0.5, sqrt(dx*dx+dy*dy+dz*dz)];
   }
 
   /* ---------------- lights ---------------- */
@@ -243,16 +256,19 @@ export function createPelicanRenderer(screen) {
     const a=atan2(dy,dx), al=Math.acos(clamp((L1*L1+d*d-L2*L2)/(2*L1*d),-1,1)); return [hx+L1*cos(a+al), hy+L1*sin(a+al)]; }
 
   // Pedals and feet share the same crank angles. The wheels turn through the gear ratio.
-  const ST = {psi: 0, wheel: 0};
+  const ST = {psi: 0, wheel: 0, frontWheel: 0};
   let T = 0, wind = 0.4;
   const tmp = [0, 0, 0], tmp2 = [0, 0, 0];
 
-  function pose(seconds, distance, lean) {
+  function pose(seconds, distance, lean, steering) {
     T += seconds;
     const wheelTurn = distance / (0.95 + 0.078);
     const crankTurn = wheelTurn / GEAR;
     ST.psi = (ST.psi + crankTurn) % TAU;
+    steerCos = cos(steering);
+    steerSin = sin(steering);
     ST.wheel = (ST.wheel - wheelTurn) % TAU;
+    ST.frontWheel = (ST.frontWheel - wheelTurn / steerCos) % TAU;
     if (seconds > 0) wind = 0.4 + (crankTurn / seconds / TAU) * (60 / 70);
     const psi = ST.psi;
     RLc = cos(lean);
@@ -316,7 +332,13 @@ export function createPelicanRenderer(screen) {
       case 10: lum+=sp*0.3; ch=rampCh(RAMP,lum); break;
       case 11: if (floor(px*5+py*2.2)&1) m=50; ch=rampCh(SCARF,lum); break;
       case 12: lum+=sp*1.1; ch = sp>0.55 ? '*' : rampCh(RAMP,lum); break;
-      case 13: { const wx=px<0?RWX:FWX; const a=atan2(py-WY,px-wx)-ST.wheel; ch = fract(a*16/TAU)<0.35 ? '#' : (lum>0.35?'@':'%'); lum*=0.8; break; }
+      case 13: {
+        const y=py*RLc+pz*RLs, z=-py*RLs+pz*RLc, pivot=steeringAxis(y);
+        const front=px>0;
+        const x=front ? pivot+(px-pivot)*steerCos+z*steerSin : px;
+        const a=atan2(y-WY,x-(front?FWX:RWX))-(front?ST.frontWheel:ST.wheel);
+        ch=fract(a*16/TAU)<0.35?'#':(lum>0.35?'@':'%'); lum*=0.8; break;
+      }
       case 14: lum=lum*0.8+sp*1.3; ch = sp>0.5 ? '*' : rampCh(RAMP,lum); break;
       case 15: ch=rampCh(RAMP,lum); if (abs(pz)>0.08 && fract(px*14)<0.4) ch='+'; break;
       case 16: lum*=0.7; ch='#'; break;
@@ -344,16 +366,18 @@ export function createPelicanRenderer(screen) {
     for (let i=0;i<=n;i++){ const f=i/n; const ch=chf?chf(f):g; if (ch) putCell(p[0]+dc*f,p[1]+dr*f,mix(p[2],q[2],f),ch,m,l); }
   }
   const A=[0,0,0], B=[0,0,0];
-  function rigLine(ax,ay,az,bx,by,bz,m,l,chf){ rigX(ax,ay,az,A); rigX(bx,by,bz,B); line3(A[0],A[1],A[2],B[0],B[1],B[2],m,l,chf); }
+  function rigLine(ax,ay,az,bx,by,bz,m,l,chf,transform=rigX){ transform(ax,ay,az,A); transform(bx,by,bz,B); line3(A[0],A[1],A[2],B[0],B[1],B[2],m,l,chf); }
 
   function drawOverlays(){
     /* rims, spokes, valve stems */
     for (const wx of [RWX,FWX]){
-      for (let i=0;i<48;i++){ const a0=i/48*TAU, a1=(i+1)/48*TAU; rigLine(wx+0.9*cos(a0),WY+0.9*sin(a0),0,wx+0.9*cos(a1),WY+0.9*sin(a1),0,21,0.75,null); }
-      for (let i=0;i<16;i++){ const a=ST.wheel+i*TAU/16, s=(i&1)?0.06:-0.06;
-        rigLine(wx+0.07*cos(a),WY+0.07*sin(a),s,wx+0.88*cos(a),WY+0.88*sin(a),0,21,0.5+0.3*(i&1),null); }
-      const va=ST.wheel+0.4; rigLine(wx+0.9*cos(va),WY+0.9*sin(va),0,wx+0.8*cos(va),WY+0.8*sin(va),0,14,0.9,null);
-      const ra=ST.wheel+2.2; rigX(wx+0.55*cos(ra),WY+0.55*sin(ra),0.05,A); { const p=proj(A[0],A[1],A[2]); if (p) putCell(p[0],p[1],p[2]-0.05,'@',46,0.95); }
+      const transform=wx===FWX ? frontX : rigX;
+      const roll=wx===FWX ? ST.frontWheel : ST.wheel;
+      for (let i=0;i<48;i++){ const a0=i/48*TAU, a1=(i+1)/48*TAU; rigLine(wx+0.9*cos(a0),WY+0.9*sin(a0),0,wx+0.9*cos(a1),WY+0.9*sin(a1),0,21,0.75,null,transform); }
+      for (let i=0;i<16;i++){ const a=roll+i*TAU/16, s=(i&1)?0.06:-0.06;
+        rigLine(wx+0.07*cos(a),WY+0.07*sin(a),s,wx+0.88*cos(a),WY+0.88*sin(a),0,21,0.5+0.3*(i&1),null,transform); }
+      const va=roll+0.4; rigLine(wx+0.9*cos(va),WY+0.9*sin(va),0,wx+0.8*cos(va),WY+0.8*sin(va),0,14,0.9,null,transform);
+      const ra=roll+2.2; transform(wx+0.55*cos(ra),WY+0.55*sin(ra),0.05,A); { const p=proj(A[0],A[1],A[2]); if (p) putCell(p[0],p[1],p[2]-0.05,'@',46,0.95); }
     }
     /* chain with moving links */
     const lp=ST.psi*1.3;
@@ -377,7 +401,7 @@ export function createPelicanRenderer(screen) {
   /* screen-space box of the rig, to skip marching most sky/ground cells */
   function rigScreenBox(){
     let c0=1e9,c1=-1e9,r0=1e9,r1=-1e9;
-    for (const x of [-2.9,2.7]) for (const y of [-0.1,5.6]) for (const z of [-1.0,1.0]){
+    for (const x of [-2.9,2.7]) for (const y of [-0.1,5.6]) for (const z of [-1.45,1.45]){
       rigX(x,y,z,tmp); const p=proj(tmp[0],tmp[1],tmp[2]); if (!p) return [0,0,COLS-1,ROWS-1];
       c0=min(c0,p[0]); c1=max(c1,p[0]); r0=min(r0,p[1]); r1=max(r1,p[1]); }
     return [max(0,floor(c0)-1),max(0,floor(r0)-1),min(COLS-1,Math.ceil(c1)+1),min(ROWS-1,Math.ceil(r1)+1)];
@@ -391,17 +415,18 @@ export function createPelicanRenderer(screen) {
 
     // Only march rays through the screen bounds and bounding sphere of the bike.
     rigX(-0.1, 2.65, 0, tmp2);
-    const [dx, dy, dz] = FWD;
+    const ox = RO[0] - tmp2[0], oy = RO[1] - tmp2[1], oz = RO[2] - tmp2[2];
+    const sphere = ox * ox + oy * oy + oz * oz - 3.5 * 3.5;
     for (let r = top; r <= bottom; r++) {
-      const v = (1 - 2 * (r + 0.5) / ROWS) * PELICAN_HALF_HEIGHT;
+      const v = (1 - 2 * (r + 0.5) / ROWS) * TANF;
       for (let c = left; c <= right; c++) {
         const k = r * COLS + c;
-        const u = (2 * (c + 0.5) / COLS - 1) * PELICAN_HALF_HEIGHT * ASP;
-        const rayX = RO[0] + RGT[0] * u + UPV[0] * v;
-        const rayY = RO[1] + RGT[1] * u + UPV[1] * v;
-        const rayZ = RO[2] + RGT[2] * u + UPV[2] * v;
-        const ox = rayX - tmp2[0], oy = rayY - tmp2[1], oz = rayZ - tmp2[2];
-        const sphere = ox * ox + oy * oy + oz * oz - 3.5 * 3.5;
+        const u = (2 * (c + 0.5) / COLS - 1) * TANF * ASP;
+        const x = FWD[0] + RGT[0] * u + UPV[0] * v;
+        const y = FWD[1] + RGT[1] * u + UPV[1] * v;
+        const z = FWD[2] + RGT[2] * u + UPV[2] * v;
+        const length = sqrt(x*x + y*y + z*z);
+        const dx = x / length, dy = y / length, dz = z / length;
         const b = ox * dx + oy * dy + oz * dz;
         const discriminant = b * b - sphere;
         if (discriminant <= 0) continue;
@@ -410,7 +435,7 @@ export function createPelicanRenderer(screen) {
         const far = -b + radius;
 
         for (let step = 0; step < 64 && t < far; step++) {
-          const px = rayX + dx * t, py = rayY + dy * t, pz = rayZ + dz * t;
+          const px = RO[0] + dx * t, py = RO[1] + dy * t, pz = RO[2] + dz * t;
           const distance = map(px, py, pz);
           if (distance >= 0.0016 * t) {
             t += distance * 0.92;
@@ -477,8 +502,8 @@ export function createPelicanRenderer(screen) {
     screen.innerHTML = html;
   }
 
-  return ({seconds, distance, yaw, pitch, lean}) => {
-    pose(seconds, distance, lean);
+  return ({seconds, distance, yaw, pitch, lean, steering = 0}) => {
+    pose(seconds, distance, lean, steering);
     setCamera(yaw, pitch);
     render();
   };

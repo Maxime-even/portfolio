@@ -1,5 +1,5 @@
-import {createPelicanRenderer, PELICAN_HALF_HEIGHT} from "./pelican-renderer.js?v=4b94c1ee56";
-import {makeTrack} from "./pelican-route.js?v=b5e5bcdc8e";
+import {createPelicanRenderer, PELICAN_HALF_HEIGHT, PELICAN_WHEELBASE} from "./pelican-renderer.js?v=836be81568";
+import {makeTrack} from "./pelican-route.js?v=b9c2c389ae";
 
 const screen = document.querySelector("#pelican");
 const toggle = document.querySelector("#pause-pelican");
@@ -20,6 +20,7 @@ let position = 0;
 let speed = 0;
 let speedBoost = 0;
 let lean = 0;
+let steering = 0;
 let paused = false;
 let route;
 
@@ -62,7 +63,8 @@ function draw(seconds, advance) {
     distance: advance / route.pixelsPerUnit,
     yaw: Math.atan2(point.dy, point.dx),
     pitch: cameraElevation,
-    lean
+    lean,
+    steering
   });
 }
 
@@ -76,7 +78,7 @@ function ride(now) {
     // Anticipate curvature so the bike eases into a corner, then accelerates out of it.
     const current = route.track.at(position);
     const ahead = route.track.at(position + speed * 0.28);
-    const curvature = Math.max(current.curvature, ahead.curvature);
+    const curvature = Math.max(Math.abs(current.curvature), Math.abs(ahead.curvature));
     const turnSpeed = curvature ? Math.sqrt(gravity * Math.tan(maxLean) * route.pixelsPerUnit / curvature) : Infinity;
     const targetSpeed = Math.min(route.cruise * (1 + 0.75 * speedBoost), turnSpeed);
     speed += (targetSpeed - speed) * (1 - Math.exp(-5 * seconds));
@@ -85,8 +87,10 @@ function ride(now) {
     const distanceScale = route.track.at(position + advance / 2).distanceScale ?? 1;
     position = (position + advance) % route.track.length;
     const turn = route.track.at(position);
-    const desiredLean = Math.min(maxLean, Math.atan(speed * speed * turn.curvature / (gravity * route.pixelsPerUnit)));
-    lean += (desiredLean - lean) * (1 - Math.exp(-9 * seconds));
+    const desiredLean = Math.atan(speed * speed * turn.curvature / (gravity * route.pixelsPerUnit));
+    const desiredSteering = Math.atan(PELICAN_WHEELBASE * turn.curvature * route.pixelsPerUnit);
+    steering += (Math.max(-0.4, Math.min(0.4, desiredSteering)) - steering) * (1 - Math.exp(-13 * seconds));
+    lean += (Math.max(-maxLean, Math.min(maxLean, desiredLean)) - lean) * (1 - Math.exp(-9 * seconds));
     draw(seconds, advance * distanceScale);
   }
   frame = requestAnimationFrame(ride);

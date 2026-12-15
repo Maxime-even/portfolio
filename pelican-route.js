@@ -7,28 +7,28 @@ export function makeTrack(left, top, width, height) {
   const bottom = top + height;
   const quarter = Math.PI / 2;
   const arcLength = radius * quarter;
-  const sway = Math.min(11, width * 0.14);
-  const swayCycles = Math.floor(vertical / 340);
+  const sway = Math.min(22, width * 0.23);
+  const swayCycles = Math.floor(vertical / 220);
   const swayRate = swayCycles ? 2 * Math.PI * swayCycles / vertical : 0;
 
-  const climb = {
+  const slopeRun = (edge, startY, direction) => ({
     length: vertical,
     at(distance) {
-      // Whole waves make both ends tangent to the corners and never cross the left edge.
+      // Both runs weave toward the inside of the track and meet the corners straight.
       const phase = swayRate * distance;
       const offset = (1 - Math.cos(phase)) / 2;
-      const slope = sway * swayRate * Math.sin(phase) / 2;
+      const slope = -direction * sway * swayRate * Math.sin(phase) / 2;
       const distanceScale = Math.hypot(slope, 1);
       return {
-        x: left + sway * offset,
-        y: bottom - radius - distance,
+        x: edge - direction * sway * offset,
+        y: startY + direction * distance,
         dx: slope / distanceScale,
-        dy: -1 / distanceScale,
-        curvature: 0,
+        dy: direction / distanceScale,
+        curvature: sway * swayRate ** 2 * Math.cos(phase) / (2 * distanceScale ** 3),
         distanceScale
       };
     }
-  };
+  });
 
   const straight = (x, y, dx, dy, length) => ({
     length,
@@ -49,11 +49,11 @@ export function makeTrack(left, top, width, height) {
   });
 
   const segments = [
-    climb,
+    slopeRun(left, bottom - radius, -1),
     corner(left + radius, top + radius, Math.PI),
     straight(left + radius, top, 1, 0, horizontal),
     corner(right - radius, top + radius, 3 * quarter),
-    straight(right, top + radius, 0, 1, vertical),
+    slopeRun(right, top + radius, 1),
     corner(right - radius, bottom - radius, 0),
     straight(right - radius, bottom, -1, 0, horizontal),
     corner(left + radius, bottom - radius, quarter)
