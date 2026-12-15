@@ -130,18 +130,43 @@ a:focus-visible {
   display: none;
   position: fixed;
   top: 50%;
-  left: calc(50% + var(--reading-width) / 2 + 1.9rem);
   margin: 0;
   color: #91a49c;
-  font: 0.625rem / 1.13 ui-monospace, "Courier New", monospace;
+  font: 0.32rem / 1 "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
   white-space: pre;
+  opacity: 0.92;
   user-select: none;
   pointer-events: none;
 }
 
-@media (min-width: 71rem) {
+@media (min-width: 42rem) {
+  .portfolio-home {
+    --column-start: max(1.5rem, calc(50% - var(--reading-width) / 2));
+    --column-fit: min(var(--reading-width), calc(100% - var(--column-start) - 12.75rem));
+  }
+
+  .portfolio-home .column {
+    width: var(--column-fit);
+    margin-inline: var(--column-start) auto;
+  }
+
   .margin-pelican {
     display: block;
+    left: calc(var(--column-start) + var(--column-fit) + 0.85rem);
+  }
+}
+
+.margin-pelican i {
+  font-style: normal;
+}
+
+@media (min-width: 74rem) {
+  .portfolio-home {
+    --column-fit: min(var(--reading-width), calc(100% - var(--column-start) - 14rem));
+  }
+
+  .margin-pelican {
+    font-size: 0.36rem;
   }
 }
 
