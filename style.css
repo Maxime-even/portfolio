@@ -89,6 +89,10 @@ a:focus-visible {
   display: flow-root;
 }
 
+.intro h1 + p {
+  display: flow-root;
+}
+
 .intro p:last-child {
   margin-bottom: 0;
 }
