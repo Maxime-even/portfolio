@@ -1,70 +1,79 @@
 import {createPelicanRenderer} from "./pelican-renderer.js";
 
 const screen = document.querySelector("#pelican");
+const toggle = document.querySelector("#pause-pelican");
+const column = document.querySelector("main");
 const wideScreen = matchMedia("(min-width: 42rem)");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const restingYaw = 0.41;
-const frameInterval = 1000 / 28;
-const orbitDelay = 600;
-const orbitDuration = 3600;
+const cameraElevation = 0.31;
+const frameInterval = 1000 / 24;
+const orbitSeconds = 10.5;
+const turn = 2 * Math.PI;
 
 let renderPelican;
 let frame = 0;
 let lastFrameAt = 0;
-let lastScrollAt = 0;
 let lastScrollY = window.scrollY;
-let verticalOffset = 0;
+let phase = 0;
+let paused = false;
 let speedBoost = 0;
-let yaw = restingYaw;
-let orbitStartedAt = 0;
-let orbitStartYaw = restingYaw;
+let catchUp = 0;
+let route;
 
-function draw(seconds, x, y, pitch, lean) {
+function measureRoute() {
+  const margin = 6;
+  const left = parseFloat(getComputedStyle(screen).left);
+  const first = Math.max(-20, column.getBoundingClientRect().right + margin - left);
+  const last = Math.min(48, document.documentElement.clientWidth - margin - left - screen.offsetWidth);
+  const verticalLimit = Math.max(0, (window.innerHeight - screen.offsetHeight) / 2 - 16);
+  route = {
+    middle: (Math.min(first, last) + last) / 2,
+    horizontal: Math.max(0, (last - first) / 2),
+    vertical: Math.min(62, verticalLimit * 0.5),
+    verticalLimit
+  };
+}
+
+function draw(seconds) {
   renderPelican ??= createPelicanRenderer(screen);
+  const x = route.middle + route.horizontal * Math.sin(phase);
+  const height = route.vertical * Math.cos(phase) + catchUp;
+  const y = Math.max(-route.verticalLimit, Math.min(route.verticalLimit, height));
   screen.style.transform = "translate(" + x + "px, calc(-50% + " + y + "px))";
-  renderPelican({seconds, cadence: 42 + speedBoost * 76, yaw, pitch, lean});
+  renderPelican({
+    seconds,
+    cadence: 42 + speedBoost * 76,
+    yaw: restingYaw + phase,
+    pitch: cameraElevation + 0.04 * Math.sin(phase),
+    lean: 0.09 * Math.sin(phase)
+  });
 }
 
 function ride(now) {
   const elapsed = now - lastFrameAt;
-  if (elapsed < frameInterval) {
-    frame = requestAnimationFrame(ride);
-    return;
+  if (elapsed >= frameInterval) {
+    const seconds = Math.min(elapsed / 1000, 0.08);
+    lastFrameAt = now;
+    phase = (phase + turn * seconds / orbitSeconds) % turn;
+    speedBoost *= Math.exp(-2.2 * seconds);
+    catchUp *= Math.exp(-4.5 * seconds);
+    draw(seconds);
   }
-  const seconds = Math.min(elapsed / 1000, 0.08);
-  lastFrameAt = now;
-
-  verticalOffset *= Math.exp(-4.5 * seconds);
-  speedBoost *= Math.exp(-2.2 * seconds);
-  if (!orbitStartedAt && now - lastScrollAt >= orbitDelay) {
-    orbitStartedAt = now;
-    orbitStartYaw = yaw;
-  }
-
-  let progress = 0;
-  let x = 0, y = verticalOffset, pitch = 0.12, lean = 0;
-  if (orbitStartedAt) {
-    progress = Math.min(1, (now - orbitStartedAt) / orbitDuration);
-    const eased = progress * progress * (3 - 2 * progress);
-    const angle = 2 * Math.PI * eased;
-    yaw = orbitStartYaw + angle;
-    x = 7 * Math.sin(angle);
-    y += 6 * (1 - Math.cos(angle));
-    pitch += 0.08 * Math.sin(angle);
-    lean = 0.10 * Math.sin(angle);
-  } else {
-    const targetYaw = restingYaw + 0.65 * speedBoost;
-    const turn = Math.atan2(Math.sin(targetYaw - yaw), Math.cos(targetYaw - yaw));
-    yaw += turn * (1 - Math.exp(-5 * seconds));
-  }
-
-  draw(seconds, x, y, pitch, lean);
-  frame = progress < 1 ? requestAnimationFrame(ride) : 0;
+  frame = requestAnimationFrame(ride);
 }
 
-function startRide(now) {
-  if (frame) return;
-  lastFrameAt = now - frameInterval;
+function syncAnimation() {
+  cancelAnimationFrame(frame);
+  frame = 0;
+  const showPause = wideScreen.matches && !reducedMotion.matches;
+  toggle.hidden = !showPause;
+  if (!wideScreen.matches || document.hidden) return;
+
+  measureRoute();
+  draw(0);
+  if (!showPause || paused) return;
+  lastFrameAt = performance.now();
   frame = requestAnimationFrame(ride);
 }
 
@@ -72,32 +81,22 @@ function onScroll() {
   const position = window.scrollY;
   const distance = position - lastScrollY;
   lastScrollY = position;
-  if (!distance || !wideScreen.matches || reducedMotion.matches) return;
+  if (!frame || !distance) return;
 
-  // Catch up to the middle of the viewport, with faster pedaling during scrolling.
-  verticalOffset = Math.max(-100, Math.min(120, verticalOffset + distance * 0.23));
+  // Speed up during scrolling and settle back into the route.
+  catchUp = Math.max(-100, Math.min(120, catchUp + distance * 0.23));
   speedBoost = Math.min(1, speedBoost + Math.abs(distance) / 135);
-  lastScrollAt = performance.now();
-  orbitStartedAt = 0;
-  startRide(lastScrollAt);
 }
 
-function resetRide() {
-  cancelAnimationFrame(frame);
-  frame = 0;
-  lastScrollY = window.scrollY;
-  lastScrollAt = performance.now();
-  orbitStartedAt = 0;
-  speedBoost = 0;
-  yaw = restingYaw;
-  if (!wideScreen.matches) return;
-
-  verticalOffset = reducedMotion.matches ? 0 : Math.min(135, window.innerHeight * 0.17);
-  draw(0, 0, verticalOffset, 0.12, 0);
-  if (!reducedMotion.matches) startRide(lastScrollAt);
-}
-
+toggle.addEventListener("click", () => {
+  paused = !paused;
+  toggle.setAttribute("aria-label", paused ? "Resume pelican animation" : "Pause pelican animation");
+  toggle.textContent = paused ? "▶" : "Ⅱ";
+  syncAnimation();
+});
 window.addEventListener("scroll", onScroll, {passive: true});
-wideScreen.addEventListener("change", resetRide);
-reducedMotion.addEventListener("change", resetRide);
-resetRide();
+window.addEventListener("resize", syncAnimation);
+document.addEventListener("visibilitychange", syncAnimation);
+wideScreen.addEventListener("change", syncAnimation);
+reducedMotion.addEventListener("change", syncAnimation);
+syncAnimation();

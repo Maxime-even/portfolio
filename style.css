@@ -130,11 +130,13 @@ a:focus-visible {
   display: none;
   position: fixed;
   top: 50%;
+  width: 60ch;
+  height: 34em;
   margin: 0;
   color: #91a49c;
-  font: 0.32rem / 1 "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  font: 700 0.32rem / 1 "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
   white-space: pre;
-  opacity: 0.92;
+  filter: brightness(1.35);
   user-select: none;
   pointer-events: none;
 }
@@ -142,7 +144,7 @@ a:focus-visible {
 @media (min-width: 42rem) {
   .portfolio-home {
     --column-start: max(1.5rem, calc(50% - var(--reading-width) / 2));
-    --column-fit: min(var(--reading-width), calc(100% - var(--column-start) - 12.75rem));
+    --column-fit: min(var(--reading-width), calc(100% - var(--column-start) - 13.5rem));
   }
 
   .portfolio-home .column {
@@ -152,7 +154,7 @@ a:focus-visible {
 
   .margin-pelican {
     display: block;
-    left: calc(var(--column-start) + var(--column-fit) + 0.85rem);
+    left: calc(var(--column-start) + var(--column-fit) + 0.75rem);
   }
 }
 
@@ -160,9 +162,31 @@ a:focus-visible {
   font-style: normal;
 }
 
+.pelican-toggle {
+  position: fixed;
+  inset: auto 0.75rem 0.75rem auto;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.pelican-toggle:hover {
+  color: var(--ink);
+}
+
+.pelican-toggle:focus-visible {
+  outline: 2px solid var(--link);
+}
+
 @media (min-width: 74rem) {
   .portfolio-home {
-    --column-fit: min(var(--reading-width), calc(100% - var(--column-start) - 14rem));
+    --column-fit: min(var(--reading-width), calc(100% - var(--column-start) - 14.25rem));
   }
 
   .margin-pelican {
