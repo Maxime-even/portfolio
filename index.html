@@ -1,14 +1,52 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Maxime Even — Portfolio</title>
+  <meta name="description" content="Maxime Even, an engineering student working on low-level programming and 3D reconstruction.">
+  <title>Maxime Even</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="pelican.js" defer></script>
 </head>
 <body>
-  <main>
-    <h1>Maxime Even</h1>
-    <p>Portfolio en construction.</p>
+  <header class="site-header column">
+    <a class="site-name" href="./" aria-current="page">Maxime Even</a>
+    <nav aria-label="Main navigation">
+      <a href="#projects">Projects</a>
+      <a href="cv.pdf">CV</a>
+    </nav>
+  </header>
+
+  <main class="column">
+    <h1>Hey, I'm Maxime</h1>
+    <p>I'm a fourth-year engineering student at INSA Rennes, a French engineering school (equivalent to the first year of a Master's degree). After two years of intensive math, I specialized in Electronics and Industrial Computing.</p>
+    <p>I focus on low-level hardware programming (assembly, FPGA). Alongside my classes, I'm also doing research at INRIA where I work on 3D reconstruction algorithms based on neural networks.</p>
+    <p>I consider myself a very curious person, I love <a href="plants.html">plants</a>, <a href="hitchhiking.html">hitchhike</a>, chatting and meeting new people. A big part of my skills comes from open source projects and communities, and the little experience I have there makes me want to keep growing in this world, and to work with companies that build on and contribute to open source.</p>
+    <p>You can get in touch with me by email <a href="mailto:evenmaxime44@gmail.com">here</a>.</p>
+
+    <section class="projects" aria-labelledby="projects">
+      <h2 id="projects">Projects</h2>
+      <ul class="project-list">
+        <li>
+          <a href="dav2d.html">Assembly for the dav2d video decoder</a>
+          <div class="project-summary">Optimizing AV2 decoding on Arm with AArch64 NEON.</div>
+        </li>
+        <li>
+          <a href="literature-review.pdf">Structure from Motion and a Codec-Aware Perspective (PDF)</a>
+          <div class="project-summary">A literature review and a proposal for using video codec information in 3D reconstruction.</div>
+        </li>
+        <li>
+          <a href="risc-core.html">RISC processor architecture on an FPGA</a>
+          <div class="project-summary">Comparing VHDL processor cores with synthesis and simulation.</div>
+        </li>
+        <li>
+          <a href="oven-board.html">One Board to Rule Them All (Spare Parts Are a Massive Scam)</a>
+          <div class="project-summary">A universal control board for repairing ovens.</div>
+        </li>
+      </ul>
+    </section>
   </main>
+
+  <pre id="pelican" class="margin-pelican" aria-hidden="true"></pre>
 </body>
 </html>

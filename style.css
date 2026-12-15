@@ -1,0 +1,160 @@
+:root {
+  color-scheme: dark;
+  --paper: #161717;
+  --ink: #e8e4da;
+  --muted: #b6b5ad;
+  --link: #aac3e7;
+  --rule: #50514e;
+  --reading-width: 43rem;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 1.1875rem / 1.55 Georgia, "Times New Roman", serif;
+}
+
+.column {
+  width: min(var(--reading-width), calc(100% - 3rem));
+  margin-inline: auto;
+}
+
+.site-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 1.4rem 0 0.6rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.site-name {
+  font-size: 1.25rem;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+nav {
+  display: flex;
+  gap: 1.2rem;
+  font-size: 1.0625rem;
+}
+
+main {
+  padding: 2.45rem 0 4rem;
+}
+
+h1,
+h2 {
+  line-height: 1.2;
+}
+
+h1 {
+  margin: 0 0 1.25rem;
+  font-size: clamp(1.9rem, 3.8vw, 2.5rem);
+  letter-spacing: -0.025em;
+}
+
+h2 {
+  margin: 0 0 1rem;
+  font-size: 1.35rem;
+}
+
+p {
+  margin: 0 0 1rem;
+}
+
+a {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.15em;
+}
+
+a:hover {
+  color: #d3e2f6;
+}
+
+a:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 0.2em;
+}
+
+.projects {
+  margin-top: 2rem;
+  padding-top: 1.6rem;
+  border-top: 1px solid var(--rule);
+}
+
+.project-list {
+  margin: 0;
+  padding-left: 1.35rem;
+}
+
+.project-list li + li {
+  margin-top: 0.8rem;
+}
+
+.project-summary {
+  color: var(--muted);
+  font-size: 1.05rem;
+}
+
+.plant-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.plant-gallery img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.gallery-empty {
+  color: var(--muted);
+}
+
+.plant-gallery:has(img) .gallery-empty {
+  display: none;
+}
+
+.margin-pelican {
+  display: none;
+  position: fixed;
+  top: 50%;
+  left: calc(50% + var(--reading-width) / 2 + 1.9rem);
+  margin: 0;
+  color: #91a49c;
+  font: 0.625rem / 1.13 ui-monospace, "Courier New", monospace;
+  white-space: pre;
+  user-select: none;
+  pointer-events: none;
+}
+
+@media (min-width: 71rem) {
+  .margin-pelican {
+    display: block;
+  }
+}
+
+@media (max-width: 35rem) {
+  .column {
+    width: calc(100% - 2rem);
+  }
+
+  .site-header {
+    padding-top: 1rem;
+  }
+
+  main {
+    padding-top: 1.8rem;
+  }
+}
