@@ -1,5 +1,5 @@
 import {createPelicanRenderer, PELICAN_HALF_HEIGHT} from "./pelican-renderer.js?v=4b94c1ee56";
-import {makeTrack} from "./pelican-route.js?v=95f5b763bb";
+import {makeTrack} from "./pelican-route.js?v=b5e5bcdc8e";
 
 const screen = document.querySelector("#pelican");
 const toggle = document.querySelector("#pause-pelican");
@@ -82,11 +82,12 @@ function ride(now) {
     speed += (targetSpeed - speed) * (1 - Math.exp(-5 * seconds));
 
     const advance = speed * seconds;
+    const distanceScale = route.track.at(position + advance / 2).distanceScale ?? 1;
     position = (position + advance) % route.track.length;
     const turn = route.track.at(position);
     const desiredLean = Math.min(maxLean, Math.atan(speed * speed * turn.curvature / (gravity * route.pixelsPerUnit)));
     lean += (desiredLean - lean) * (1 - Math.exp(-9 * seconds));
-    draw(seconds, advance);
+    draw(seconds, advance * distanceScale);
   }
   frame = requestAnimationFrame(ride);
 }

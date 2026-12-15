@@ -7,6 +7,28 @@ export function makeTrack(left, top, width, height) {
   const bottom = top + height;
   const quarter = Math.PI / 2;
   const arcLength = radius * quarter;
+  const sway = Math.min(11, width * 0.14);
+  const swayCycles = Math.floor(vertical / 340);
+  const swayRate = swayCycles ? 2 * Math.PI * swayCycles / vertical : 0;
+
+  const climb = {
+    length: vertical,
+    at(distance) {
+      // Whole waves make both ends tangent to the corners and never cross the left edge.
+      const phase = swayRate * distance;
+      const offset = (1 - Math.cos(phase)) / 2;
+      const slope = sway * swayRate * Math.sin(phase) / 2;
+      const distanceScale = Math.hypot(slope, 1);
+      return {
+        x: left + sway * offset,
+        y: bottom - radius - distance,
+        dx: slope / distanceScale,
+        dy: -1 / distanceScale,
+        curvature: 0,
+        distanceScale
+      };
+    }
+  };
 
   const straight = (x, y, dx, dy, length) => ({
     length,
@@ -27,7 +49,7 @@ export function makeTrack(left, top, width, height) {
   });
 
   const segments = [
-    straight(left, bottom - radius, 0, -1, vertical),
+    climb,
     corner(left + radius, top + radius, Math.PI),
     straight(left + radius, top, 1, 0, horizontal),
     corner(right - radius, top + radius, 3 * quarter),
