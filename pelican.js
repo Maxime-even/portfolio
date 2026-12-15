@@ -1,52 +1,68 @@
-import {createPelicanRenderer} from "./pelican-renderer.js";
+import {createPelicanRenderer, PELICAN_HALF_HEIGHT} from "./pelican-renderer.js?v=4b94c1ee56";
+import {makeTrack} from "./pelican-route.js?v=95f5b763bb";
 
 const screen = document.querySelector("#pelican");
 const toggle = document.querySelector("#pause-pelican");
 const column = document.querySelector("main");
 const wideScreen = matchMedia("(min-width: 42rem)");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-const restingYaw = 0.41;
-const cameraElevation = 0.31;
+const cameraElevation = 0.36;
+const groundForeshortening = Math.sin(cameraElevation);
 const frameInterval = 1000 / 24;
-const orbitSeconds = 10.5;
-const turn = 2 * Math.PI;
+const gravity = 29;
+const maxLean = 0.33;
 
 let renderPelican;
 let frame = 0;
 let lastFrameAt = 0;
 let lastScrollY = window.scrollY;
-let phase = 0;
-let paused = false;
+let position = 0;
+let speed = 0;
 let speedBoost = 0;
-let catchUp = 0;
+let lean = 0;
+let paused = false;
 let route;
 
 function measureRoute() {
-  const margin = 6;
-  const left = parseFloat(getComputedStyle(screen).left);
-  const first = Math.max(-20, column.getBoundingClientRect().right + margin - left);
-  const last = Math.min(48, document.documentElement.clientWidth - margin - left - screen.offsetWidth);
-  const verticalLimit = Math.max(0, (window.innerHeight - screen.offsetHeight) / 2 - 16);
+  const progress = route ? position / route.track.length : null;
+  const margin = 8;
+  const columnRight = column.getBoundingClientRect().right;
+  const viewportWidth = document.documentElement.clientWidth;
+  const height = document.documentElement.clientHeight;
+  const gutter = viewportWidth - columnRight;
+  // Leave room to travel even in the narrower browser pane.
+  screen.style.fontSize = Math.min(6.25, (gutter - 2 * margin) * 0.60 / 36, height * 0.29 / 34) + "px";
+  const halfWidth = screen.offsetWidth / 2;
+  const halfHeight = screen.offsetHeight / 2;
+  const left = columnRight + margin + halfWidth;
+  const top = margin + halfHeight;
+  const width = Math.max(1, viewportWidth - margin - halfWidth - left);
+  const heightOnScreen = Math.max(1, height - 36 - halfHeight - top);
+  const track = makeTrack(left, top / groundForeshortening, width, heightOnScreen / groundForeshortening);
+
   route = {
-    middle: (Math.min(first, last) + last) / 2,
-    horizontal: Math.max(0, (last - first) / 2),
-    vertical: Math.min(62, verticalLimit * 0.5),
-    verticalLimit
+    halfWidth,
+    halfHeight,
+    track,
+    pixelsPerUnit: screen.offsetHeight / (2 * PELICAN_HALF_HEIGHT),
+    cruise: track.length / 19
   };
+  position = progress === null ? track.start : progress * track.length;
+  if (progress === null) speed = route.cruise;
 }
 
-function draw(seconds) {
+function draw(seconds, advance) {
   renderPelican ??= createPelicanRenderer(screen);
-  const x = route.middle + route.horizontal * Math.sin(phase);
-  const height = route.vertical * Math.cos(phase) + catchUp;
-  const y = Math.max(-route.verticalLimit, Math.min(route.verticalLimit, height));
-  screen.style.transform = "translate(" + x + "px, calc(-50% + " + y + "px))";
+  const point = route.track.at(position);
+  const x = point.x - route.halfWidth;
+  const y = point.y * groundForeshortening - route.halfHeight;
+  screen.style.transform = "translate(" + x + "px, " + y + "px)";
   renderPelican({
     seconds,
-    cadence: 42 + speedBoost * 76,
-    yaw: restingYaw + phase,
-    pitch: cameraElevation + 0.04 * Math.sin(phase),
-    lean: 0.09 * Math.sin(phase)
+    distance: advance / route.pixelsPerUnit,
+    yaw: Math.atan2(point.dy, point.dx),
+    pitch: cameraElevation,
+    lean
   });
 }
 
@@ -55,10 +71,22 @@ function ride(now) {
   if (elapsed >= frameInterval) {
     const seconds = Math.min(elapsed / 1000, 0.08);
     lastFrameAt = now;
-    phase = (phase + turn * seconds / orbitSeconds) % turn;
-    speedBoost *= Math.exp(-2.2 * seconds);
-    catchUp *= Math.exp(-4.5 * seconds);
-    draw(seconds);
+    speedBoost *= Math.exp(-1.7 * seconds);
+
+    // Anticipate curvature so the bike eases into a corner, then accelerates out of it.
+    const current = route.track.at(position);
+    const ahead = route.track.at(position + speed * 0.28);
+    const curvature = Math.max(current.curvature, ahead.curvature);
+    const turnSpeed = curvature ? Math.sqrt(gravity * Math.tan(maxLean) * route.pixelsPerUnit / curvature) : Infinity;
+    const targetSpeed = Math.min(route.cruise * (1 + 0.75 * speedBoost), turnSpeed);
+    speed += (targetSpeed - speed) * (1 - Math.exp(-5 * seconds));
+
+    const advance = speed * seconds;
+    position = (position + advance) % route.track.length;
+    const turn = route.track.at(position);
+    const desiredLean = Math.min(maxLean, Math.atan(speed * speed * turn.curvature / (gravity * route.pixelsPerUnit)));
+    lean += (desiredLean - lean) * (1 - Math.exp(-9 * seconds));
+    draw(seconds, advance);
   }
   frame = requestAnimationFrame(ride);
 }
@@ -66,26 +94,23 @@ function ride(now) {
 function syncAnimation() {
   cancelAnimationFrame(frame);
   frame = 0;
+  lastScrollY = window.scrollY;
   const showPause = wideScreen.matches && !reducedMotion.matches;
   toggle.hidden = !showPause;
   if (!wideScreen.matches || document.hidden) return;
 
   measureRoute();
-  draw(0);
+  draw(0, 0);
   if (!showPause || paused) return;
   lastFrameAt = performance.now();
   frame = requestAnimationFrame(ride);
 }
 
 function onScroll() {
-  const position = window.scrollY;
-  const distance = position - lastScrollY;
-  lastScrollY = position;
-  if (!frame || !distance) return;
-
-  // Speed up during scrolling and settle back into the route.
-  catchUp = Math.max(-100, Math.min(120, catchUp + distance * 0.23));
-  speedBoost = Math.min(1, speedBoost + Math.abs(distance) / 135);
+  const positionY = window.scrollY;
+  const distance = Math.abs(positionY - lastScrollY);
+  lastScrollY = positionY;
+  if (frame) speedBoost = Math.min(1, speedBoost + distance / 135);
 }
 
 toggle.addEventListener("click", () => {

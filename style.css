@@ -129,7 +129,8 @@ a:focus-visible {
 .margin-pelican {
   display: none;
   position: fixed;
-  top: 50%;
+  top: 0;
+  left: 0;
   width: 60ch;
   height: 34em;
   margin: 0;
@@ -154,7 +155,6 @@ a:focus-visible {
 
   .margin-pelican {
     display: block;
-    left: calc(var(--column-start) + var(--column-fit) + 0.75rem);
   }
 }
 
@@ -187,10 +187,6 @@ a:focus-visible {
 @media (min-width: 74rem) {
   .portfolio-home {
     --column-fit: min(var(--reading-width), calc(100% - var(--column-start) - 14.25rem));
-  }
-
-  .margin-pelican {
-    font-size: 0.36rem;
   }
 }
 

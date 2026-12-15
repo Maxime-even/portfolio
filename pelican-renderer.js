@@ -5,6 +5,8 @@
  * Distributed under the MIT license. See LICENSE-pelican-ride.txt.
  */
 
+export const PELICAN_HALF_HEIGHT = 3.31;
+
 export function createPelicanRenderer(screen) {
   const TAU=Math.PI*2, sqrt=Math.sqrt, sin=Math.sin, cos=Math.cos, abs=Math.abs, min=Math.min, max=Math.max, floor=Math.floor, atan2=Math.atan2;
   const clamp=(v,a,b)=>v<a?a:v>b?b:v, mix=(a,b,t)=>a+(b-a)*t;
@@ -213,9 +215,9 @@ export function createPelicanRenderer(screen) {
   function headX(lx,ly,lz,out){ const x1=lx*HPc-ly*HPs, y1=lx*HPs+ly*HPc, x2=x1*HYc+lz*HYs, z2=-x1*HYs+lz*HYc;
     return rigX(x2+NKX,y1+NKY+BOB,z2,out); }
 
-  /* Orbit the actual 3D rig, then cast a perspective ray for each ASCII cell. */
+  /* Parallel rays keep the ground-to-pixel scale constant as the bike changes heading. */
   let RO = [0, 0, 0], FWD = [0, 0, -1], RGT = [1, 0, 0], UPV = [0, 1, 0];
-  const TANF = 0.43, TGT = [0.03, 2.57, 0];
+  const TGT = [0, 2.57, 0];
   function setCamera(yaw, pitch) {
     const distance = 7.7;
     const cp = cos(pitch), sp = sin(pitch), cy = cos(yaw), sy = sin(yaw);
@@ -228,8 +230,8 @@ export function createPelicanRenderer(screen) {
   function proj(x,y,z){
     const dx=x-RO[0], dy=y-RO[1], dz=z-RO[2], zc=dx*FWD[0]+dy*FWD[1]+dz*FWD[2];
     if (zc<0.3) return null;
-    const xs=(dx*RGT[0]+dy*RGT[1]+dz*RGT[2])/zc, ys=(dx*UPV[0]+dy*UPV[1]+dz*UPV[2])/zc;
-    return [((xs/(TANF*ASP))+1)*COLS/2-0.5, (1-ys/TANF)*ROWS/2-0.5, sqrt(dx*dx+dy*dy+dz*dz)];
+    const xView=dx*RGT[0]+dy*RGT[1]+dz*RGT[2], yView=dx*UPV[0]+dy*UPV[1]+dz*UPV[2];
+    return [((xView/(PELICAN_HALF_HEIGHT*ASP))+1)*COLS/2-0.5, (1-yView/PELICAN_HALF_HEIGHT)*ROWS/2-0.5, zc];
   }
 
   /* ---------------- lights ---------------- */
@@ -242,14 +244,16 @@ export function createPelicanRenderer(screen) {
 
   // Pedals and feet share the same crank angles. The wheels turn through the gear ratio.
   const ST = {psi: 0, wheel: 0};
-  let T = 0;
+  let T = 0, wind = 0.4;
   const tmp = [0, 0, 0], tmp2 = [0, 0, 0];
 
-  function pose(seconds, cadence, lean) {
+  function pose(seconds, distance, lean) {
     T += seconds;
-    const turn = cadence / 60 * TAU * seconds;
-    ST.psi = (ST.psi + turn) % TAU;
-    ST.wheel = (ST.wheel - turn * GEAR) % TAU;
+    const wheelTurn = distance / (0.95 + 0.078);
+    const crankTurn = wheelTurn / GEAR;
+    ST.psi = (ST.psi + crankTurn) % TAU;
+    ST.wheel = (ST.wheel - wheelTurn) % TAU;
+    if (seconds > 0) wind = 0.4 + (crankTurn / seconds / TAU) * (60 / 70);
     const psi = ST.psi;
     RLc = cos(lean);
     RLs = sin(lean);
@@ -275,7 +279,6 @@ export function createPelicanRenderer(screen) {
     BLINK = (T + 1.7) % 4.2 > 4.06;
 
     /* wind-driven bits */
-    const wind=0.4+cadence/70;
     CREST=0.05*sin(T*7*wind)+0.03*sin(T*13.1);
     const ph=T*(4+wind*4);
     SC[0][0]=0.62; SC[0][1]=4.1; SC[0][2]=0.19;
@@ -388,21 +391,17 @@ export function createPelicanRenderer(screen) {
 
     // Only march rays through the screen bounds and bounding sphere of the bike.
     rigX(-0.1, 2.65, 0, tmp2);
-    const ox = RO[0] - tmp2[0], oy = RO[1] - tmp2[1], oz = RO[2] - tmp2[2];
-    const sphere = ox * ox + oy * oy + oz * oz - 3.5 * 3.5;
+    const [dx, dy, dz] = FWD;
     for (let r = top; r <= bottom; r++) {
-      const v = (1 - 2 * (r + 0.5) / ROWS) * TANF;
+      const v = (1 - 2 * (r + 0.5) / ROWS) * PELICAN_HALF_HEIGHT;
       for (let c = left; c <= right; c++) {
         const k = r * COLS + c;
-        const u = (2 * (c + 0.5) / COLS - 1) * TANF * ASP;
-        let dx = FWD[0] + RGT[0] * u + UPV[0] * v;
-        let dy = FWD[1] + RGT[1] * u + UPV[1] * v;
-        let dz = FWD[2] + RGT[2] * u + UPV[2] * v;
-        const length = sqrt(dx * dx + dy * dy + dz * dz);
-        dx /= length;
-        dy /= length;
-        dz /= length;
-
+        const u = (2 * (c + 0.5) / COLS - 1) * PELICAN_HALF_HEIGHT * ASP;
+        const rayX = RO[0] + RGT[0] * u + UPV[0] * v;
+        const rayY = RO[1] + RGT[1] * u + UPV[1] * v;
+        const rayZ = RO[2] + RGT[2] * u + UPV[2] * v;
+        const ox = rayX - tmp2[0], oy = rayY - tmp2[1], oz = rayZ - tmp2[2];
+        const sphere = ox * ox + oy * oy + oz * oz - 3.5 * 3.5;
         const b = ox * dx + oy * dy + oz * dz;
         const discriminant = b * b - sphere;
         if (discriminant <= 0) continue;
@@ -411,7 +410,7 @@ export function createPelicanRenderer(screen) {
         const far = -b + radius;
 
         for (let step = 0; step < 64 && t < far; step++) {
-          const px = RO[0] + dx * t, py = RO[1] + dy * t, pz = RO[2] + dz * t;
+          const px = rayX + dx * t, py = rayY + dy * t, pz = rayZ + dz * t;
           const distance = map(px, py, pz);
           if (distance >= 0.0016 * t) {
             t += distance * 0.92;
@@ -478,8 +477,8 @@ export function createPelicanRenderer(screen) {
     screen.innerHTML = html;
   }
 
-  return ({seconds, cadence, yaw, pitch, lean}) => {
-    pose(seconds, cadence, lean);
+  return ({seconds, distance, yaw, pitch, lean}) => {
+    pose(seconds, distance, lean);
     setCamera(yaw, pitch);
     render();
   };
