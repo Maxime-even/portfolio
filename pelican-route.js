@@ -8,7 +8,7 @@ export function makeTrack(left, top, width, height) {
   const quarter = Math.PI / 2;
   const arcLength = radius * quarter;
   const sway = Math.min(22, width * 0.23);
-  const swayCycles = Math.floor(vertical / 220);
+  const swayCycles = Math.floor(vertical / 310);
   const swayRate = swayCycles ? 2 * Math.PI * swayCycles / vertical : 0;
 
   const slopeRun = (edge, startY, direction) => ({
