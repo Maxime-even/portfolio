@@ -1,0 +1,129 @@
+.trip-main {
+  width: min(49rem, calc(100% - 2rem));
+}
+
+.trip-card {
+  margin: 0;
+  overflow: hidden;
+  color: #303d47;
+  background: #f7f4ed;
+  border: 1px solid #dfe6dc;
+  border-radius: 0.85rem;
+  font: 0.9rem/1.45 system-ui, sans-serif;
+}
+
+.trip-caption,
+.trip-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem 1rem;
+  padding: 0.8rem 1.05rem;
+}
+
+.trip-caption strong {
+  font-size: 1.12rem;
+}
+
+.trip-date,
+.trip-credit {
+  color: #53605f;
+}
+
+.trip-date {
+  font-size: 0.82rem;
+}
+
+.trip-footer {
+  flex-wrap: wrap;
+  border-top: 1px solid #e0e6dc;
+}
+
+.trip-credit {
+  font-size: 0.72rem;
+}
+
+.trip-credit a {
+  color: #456365;
+}
+
+#trip-stop {
+  font-weight: 650;
+}
+
+#trip-control {
+  font: inherit;
+  color: #3b4d48;
+  background: #e6ece2;
+  border: 1px solid #cbd9cc;
+  border-radius: 100vw;
+  padding: 0.36em 0.88em;
+  cursor: pointer;
+}
+
+#trip-control:focus-visible {
+  outline: 2px solid #66517a;
+  outline-offset: 3px;
+}
+
+.trip-stage {
+  position: relative;
+  aspect-ratio: 760 / 635;
+  overflow: hidden;
+  background: #dcebee;
+}
+
+#trip-map {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.trip-land { fill: #f0eee3; stroke: #c6d6cc; stroke-width: 1.2; }
+.trip-land-tint { fill: #e5ecdf; }
+.trip-country {
+  fill: #5d746e;
+  font: 600 12px system-ui, sans-serif;
+  letter-spacing: 0.15em;
+}
+.trip-base, .trip-trace {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.trip-base { stroke: #a6a0ad; stroke-width: 2.2; }
+.trip-trace { stroke: #6b547f; stroke-width: 3.4; }
+.trip-ferry { stroke-dasharray: 4 5; }
+.trip-node { fill: #fcf9f1; stroke: #82688e; stroke-width: 1.6; }
+.trip-major { fill: #896f9a; stroke: #fffaf0; stroke-width: 1.8; }
+.trip-label {
+  fill: #34494a;
+  stroke: #f5f4e9;
+  stroke-width: 3.5;
+  paint-order: stroke;
+  font: 650 14px system-ui, sans-serif;
+}
+.trip-flag { stroke: #655071; stroke-width: 2; fill: #f1a993; }
+
+.trip-sprite {
+  position: absolute;
+  margin: 0;
+  white-space: pre;
+  user-select: none;
+  pointer-events: none;
+  font: 700 clamp(1.1px, 0.36vw, 2.45px)/1 "DejaVu Sans Mono", monospace;
+  transform: translate(-50%, -50%);
+}
+.trip-sprite i { font-style: normal; }
+.trip-rider { transform: translate(-62%, -72%); }
+.trip-fireworks {
+  color: #8c4c67;
+  font-size: clamp(3px, 0.7vw, 5px);
+  transform: translate(-50%, -90%);
+}
+
+@media (max-width: 34rem) {
+  #trip-map .trip-label { font-size: 20px; }
+  #trip-map .trip-secondary-label { display: none; }
+  #trip-map .trip-country { font-size: 17px; }
+}

@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Hitchhiking across Europe · Maxime Even</title>
   <link rel="stylesheet" href="style.css?v=fe5067ef47">
+  <link rel="stylesheet" href="hitch-map.css">
+  <script type="module" src="hitch-map.mjs"></script>
 </head>
 <body>
   <header class="site-header column">
@@ -15,9 +17,27 @@
     </nav>
   </header>
 
-  <main class="column">
+  <main class="column trip-main">
     <h1>Hitchhiking across Europe</h1>
-    <p>I travelled across Europe by hitchhiking. This is where I'll share the route and stories from the road.</p>
+    <figure class="trip-card" aria-label="August 2025 hitchhiking route">
+      <figcaption class="trip-caption">
+        <div>
+          <strong>Rennes to Stockholm</strong>
+          <div class="trip-date">August 2025</div>
+        </div>
+        <button id="trip-control" type="button" disabled>Replay</button>
+      </figcaption>
+      <div class="trip-stage">
+        <svg id="trip-map" viewBox="0 0 760 635" role="img" aria-label="Route from Rennes via Mont-Saint-Michel, Alsace, northern Germany and southern Sweden to Stockholm"></svg>
+        <pre class="trip-sprite trip-rider" id="trip-rider" aria-hidden="true" hidden></pre>
+        <pre class="trip-sprite trip-car" id="trip-car" aria-hidden="true" hidden></pre>
+        <pre class="trip-sprite trip-fireworks" id="trip-fireworks" aria-hidden="true" hidden></pre>
+      </div>
+      <div class="trip-footer">
+        <span id="trip-stop">Rennes</span>
+        <span class="trip-credit">Route reconstructed from public road data · <a href="https://www.naturalearthdata.com/downloads/10m-cultural-vectors/">Natural Earth</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></span>
+      </div>
+    </figure>
   </main>
 </body>
 </html>
