@@ -1,0 +1,54 @@
+main { padding-top: 1.65rem; }
+video, figure img { display: block; width: 100%; height: auto; }
+video { background: #101111; margin-bottom: 1.7rem; }
+h1 { font-size: clamp(1.7rem, 3.2vw, 2.12rem); text-wrap: balance; }
+h2 { margin: 2.3rem 0 1rem; font-size: 1.52rem; text-wrap: balance; }
+[id] { scroll-margin-block-start: 1.25rem; }
+figure { margin: 1.65rem 0; }
+figcaption, .label, .modes {
+  font-size: 0.96rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+figcaption { margin-top: 0.6rem; }
+figcaption a { color: inherit; }
+.modes { display: flex; flex-wrap: wrap; column-gap: 1.25rem; margin-bottom: 0.25rem; }
+.modes label { cursor: pointer; display: inline-block; padding-block: 0.45rem; color: var(--link); }
+.modes input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.modes input:checked + span { color: var(--ink); text-decoration: underline; text-underline-offset: .27em; }
+.modes input:focus-visible + span { outline: 2px solid var(--link); outline-offset: 4px; }
+.motion:has(input:checked) img { display: none; }
+.motion:has(#original:checked) .original,
+.motion:has(#difference:checked) .difference,
+.motion:has(#compensation:checked) .compensation { display: block; }
+code, pre { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; }
+p code, h2 code, figcaption code { font-size: 0.87em; overflow-wrap: anywhere; }
+pre { margin: 0; font-size: 0.91rem; line-height: 1.5; overflow-x: auto; tab-size: 8; }
+pre code { font: inherit; }
+.formula { margin: 1.25rem 0; padding: 0.75rem 1rem; border-left: 2px solid var(--rule); white-space: pre-wrap; }
+pre b { color: #b6d6c3; font-weight: normal; }
+.asm, .hazards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; }
+.asm { padding-block: 1rem; border-block: 1px solid var(--rule); }
+.asm pre { font-size: clamp(0.78rem, 1.85vw, 0.92rem); }
+.label { display: block; margin-bottom: 0.65rem; font-style: italic; }
+.stages, .hazards { background: white; padding: 1rem; }
+.stages img + img { width: 60%; margin-top: 1.25rem; }
+.hazards { gap: 1rem; align-items: center; grid-template-columns: 300fr 320fr; }
+.hazards img { max-width: 100%; }
+.measure img { max-width: 440px; margin-inline: auto; }
+.measure figcaption { text-align: center; }
+@media (max-width: 43rem) {
+  .asm, .hazards { grid-template-columns: minmax(0, 1fr); }
+  .asm pre { font-size: clamp(0.73rem, 3.85vw, 0.94rem); }
+  .hazards img { max-width: 340px; margin-inline: auto; }
+  .stages, .hazards { padding: .5rem; }
+  .stages img + img { width: 60%; margin-top: .75rem; }
+  .modes { column-gap: 0.9rem; font-size: 0.91rem; }
+  main { padding-top: 1.15rem; }
+  video { margin-bottom: 1.25rem; }
+}
+@media print {
+  .modes { display: none; }
+  .motion:has(input:checked) img { display: block; width: 50%; }
+  figure, pre { break-inside: avoid; }
+}
