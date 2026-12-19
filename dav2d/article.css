@@ -231,3 +231,6 @@ pre code { font:inherit; }
   .readout { min-height:2.9em; }
 }
 @media(prefers-reduced-motion:reduce){ #bar {transition:none;} }
+
+#breakdown { grid-column:1/-1; color:var(--muted); font-size:.84rem; font-variant-numeric:tabular-nums; }
+@media(max-width:35rem){ #breakdown { font-size:.76rem; } }

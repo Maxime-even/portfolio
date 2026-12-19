@@ -11,7 +11,7 @@
   reduce.addEventListener?.('change', respectMotion);
 
   // Each record contains the CAVLC coefficient bit count for one macroblock
-  // and its decoded prediction partitions [x,y,w,h,dx,dy] in luma pixels.
+  // and its decoded prediction partitions [x,y,w,h,dx,dy] in luma pixels, followed by the summed MVD bit count.
   const data=JSON.parse(document.querySelector('#partitions').textContent);
   const target=document.querySelector('.current');
   const canvases=[...document.querySelectorAll('.sync canvas')];
@@ -35,7 +35,7 @@
     return {c,scale,stroke,box};
   }
   function draw(){
-    const [bits,parts]=data[index], [x,y,w,h,dx,dy]=parts[part];
+    const [residualBits,parts,motionBits]=data[index], [x,y,w,h,dx,dy]=parts[part];
     const left=index%7*16, top=Math.floor(index/7)*16;
     const [prev,now,res]=canvases.map(paint);
     const mint='#98ffda',gold='#ffd08a';
@@ -67,10 +67,13 @@
     vector(parts[part],true);
     const label='Bloc '+(index+1)+' · Partition '+w+' × '+h+' px · MV ('+number(dx)+' ; '+number(dy)+') px';
     document.querySelector('.readout').textContent=label;
+    const bits=residualBits+motionBits;
+    const breakdown=residualBits+' bits de résidu + '+motionBits+' bits de mouvement';
+    document.querySelector('#breakdown').textContent=breakdown;
     const cost=bits+' bit'+(bits===1?'':'s')+' · '+number(bits/8)+' octet'+(bits>8?'s':'');
     document.querySelector('#cost').textContent=cost;
     document.querySelector('#bar').style.width=(bits/6144*100)+'%';
-    target.setAttribute('aria-label',label+' · Résidu du macrobloc : '+cost);
+    target.setAttribute('aria-label',label+' · '+breakdown+' · '+cost);
   }
   target.addEventListener('click',e=>{
     if(!e.detail){index=(index+1)%49;part=0;draw();return;}
