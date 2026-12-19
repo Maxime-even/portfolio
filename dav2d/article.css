@@ -48,23 +48,6 @@ figcaption code { font-style:normal; }
 .track span { display:grid; place-items:center; margin:1px; border-radius:1px; font:600 .78rem var(--mono); background:var(--tint); color:var(--paper); }
 
 /* Le plan large et ses deux vues de détail utilisent les mêmes coordonnées. */
-.motion img,.motion canvas,.pair img { width:100%; display:block; height:auto; }
-.motion .explore,.motion.ready>img { display:none; }
-.motion.ready .explore { display:block; }
-.motion button {
-  display:block; padding:0; border:none; width:100%; background:#101212;
-  cursor:crosshair; color:inherit; touch-action:manipulation;
-}
-.motion button:focus-visible, .program pre:focus-visible { outline:2px solid var(--mint); outline-offset:3px; }
-.overview canvas { aspect-ratio:16/9; }
-.pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; }
-.image-label { color:var(--ink); margin-bottom:.48rem; font:500 .9rem/1.35 var(--sans); }
-.motion-guide { font:.86rem/1.5 var(--sans); color:var(--muted); margin:.6rem 0 1.05rem; }
-.motion-guide span { display:block; }
-.motion output { font:500 .92rem/1.45 var(--sans); display:block; color:var(--mint); margin-top:.65rem; min-height:1.45em; }
-.motion figcaption,.correction figcaption { margin-top:.45rem; }
-.correction .pair img { background:black; }
-
 table { border-collapse:collapse; width:100%; font-size:.9rem; }
 caption { text-align:left; font:600 1.19rem/1.28 Georgia,serif; padding:0 0 .85rem; }
 caption span { font-weight:normal; color:var(--muted); }
@@ -215,23 +198,36 @@ pre code { font:inherit; }
   .program pre { max-height:none; overflow:visible; white-space:pre-wrap; }
   .viz,.motion { print-color-adjust:exact; }
 }
-.triptych { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.8rem; }
-.triptych img { display:block; width:100%; height:auto; }
-.triptych .sample { position:relative; }
-.triptych .sample::after {
-  content:""; position:absolute; box-sizing:border-box; width:calc(100% * 16 / 112); aspect-ratio:1;
-  left:calc(100% * var(--x) / 112); top:calc(100% * var(--y) / 112);
-  border:2px solid #9bffda; box-shadow:0 0 0 1px #091813, inset 0 0 0 1px #091813;
-}
-.triptych .ref { --x:55.75; --y:77.75; }
-.triptych .now { --x:56; --y:82; }
-.triptych .error-block { image-rendering:pixelated; }
 .weight-line { display:grid; grid-template-columns:1fr auto; gap:.3rem .6rem; margin:.8rem 0; align-items:baseline; }
 .weight-line strong { color:var(--tint); font:500 .9rem var(--mono); white-space:nowrap; }
 .weight-line i { grid-column:1/-1; background:var(--tint); height:.59rem; }
 @media(max-width:35rem) {
   .triptych { gap:.4rem; }
   .triptych .image-label { display:flex; align-items:end; min-height:2.7em; line-height:1.35; font-size:.78rem; text-wrap:balance; }
-  .triptych .sample::after { border-width:1.5px; }
+  
   .weight-line, .weight-line strong { font-size:.8rem; }
 }
+.sync { font:.9rem/1.45 var(--sans); }
+.triptych { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:clamp(.35rem,1.3vw,1.1rem); }
+@media(min-width:51rem) {
+  .triptych { width:min(94vw,62rem); position:relative; left:50%; transform:translateX(-50%); }
+}
+.image-label { font-weight:500; margin-bottom:.45rem; }
+.sample { position:relative; display:block; width:100%; aspect-ratio:1; padding:0; border:none; overflow:hidden; background:#101212; }
+.sample img,.sample canvas { position:absolute; inset:0; display:block; width:100%; height:100%; }
+.prev img { width:128.571429%; height:128.571429%; left:-14.285714%; top:-14.285714%; }
+.residual img { image-rendering:pixelated; }
+.current { cursor:crosshair; touch-action:manipulation; }
+.current:focus-visible { outline:2px solid var(--mint);outline-offset:3px; }
+#hint { margin:.75rem 0 .4rem; font-size:.84rem; color:var(--muted); }
+.readout { color:var(--mint); font-variant-numeric:tabular-nums; display:block; }
+.weight { margin-top:1rem; padding:.95rem 0 .2rem; border-block:1px solid var(--rule); }
+.weight .viz-title span { float:right; color:var(--muted); font:normal .85rem var(--mono); }
+#bar { transition:width .14s ease; }
+@media(max-width:35rem) {
+  .triptych .image-label { min-height:2.7em; align-items:end; display:flex; font-size:.78rem; }
+  .weight .viz-title span { display:block;float:none;margin-top:.35rem; }
+  #hint,.readout { font-size:.8rem; }
+  .readout { min-height:2.9em; }
+}
+@media(prefers-reduced-motion:reduce){ #bar {transition:none;} }
