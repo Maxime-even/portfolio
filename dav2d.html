@@ -7,6 +7,8 @@
   <meta name="description" content="Comment décode-t-on une vidéo en temps réel ? Retour sur mon stage chez Videolabs et ma première contribution en assembleur AArch64 NEON au décodeur AV2 dav2d.">
   <link rel="stylesheet" href="style.css?v=fe5067ef47">
   <link rel="stylesheet" href="dav2d/article.css?v=bfed1a3110">
+  <link rel="stylesheet" href="dav2d/lecture.css?v=2f7418574a">
+  <script defer src="dav2d/lecture.js?v=dda8b9985e"></script>
 </head>
 <body>
   <header class="site-header column">
@@ -35,7 +37,24 @@
 
       <p>À raison d’une trentaine d’images par seconde, ces vingt secondes de musique représentent un peu plus de 563 millions de pixels, soit 1,69 Go en RVB brut. Avec les mêmes 611 images en 4K UHD (3 840 × 2 160), on serait à 15,2 Go. Or, jusqu’à preuve du contraire, vous n’avez ni épuisé votre forfait 5G ni fait exploser votre box en ouvrant cette page.</p>
 
-      <h2>Faut-il vraiment vous renvoyer le sapin ?</h2>
+      <details class="contents">
+        <summary>Aller directement à une partie de l’article</summary>
+        <ol>
+          <li><a href="#sapin">Compression et lecture vidéo</a></li>
+          <li><a href="#stage">Mon stage chez Videolabs</a></li>
+          <li><a href="#neon">Les registres NEON</a> et <a href="#boucles">les deux boucles assembleur</a></li>
+          <li><a href="#cpu">Le pipeline du processeur</a></li>
+          <li><a href="#quatre">Mesures sur Raspberry Pi et cas des quatre pixels</a></li>
+          <li><a href="#pixel">Le pixel blanc et checkasm</a></li>
+          <li><a href="#masque">Les deux blocs de gdf_add</a> et <a href="#mesurer">les cycles gagnés</a></li>
+          <li><a href="#registres">Le registre de trop dans sad_refine_mv</a></li>
+          <li><a href="#splat">Les six octets de splat_mv</a></li>
+          <li><a href="#revue">La revue de code</a> et <a href="#ia">la place de l’IA</a></li>
+          <li><a href="#amdahl">L’effet sur la vidéo entière</a></li>
+        </ol>
+      </details>
+
+      <h2 id="sapin">Faut-il vraiment vous renvoyer le sapin ?</h2>
 
       <p>Au début de la <a href="#concert">vidéo</a>, juste au-dessus de l’orchestre, il y a un grand écran sur lequel il ne se passe absolument rien. Dès la première image, on peut déjà se demander quel intérêt il y a à écrire plusieurs milliers de fois à peu près la même couleur.</p>
 
@@ -69,9 +88,9 @@
 
       <p>En pratique, beaucoup de coefficients sont petits. En les divisant par un pas puis en les arrondissant, on en ramène une bonne partie à zéro. Cette étape, la <em>quantification</em>, explique aussi pourquoi on ne retrouve pas tout à fait la vidéo d’origine. Il reste à coder efficacement les quelques coefficients non nuls, leurs positions et les choix de prédiction. Le codage entropique permet alors de consacrer en moyenne moins de bits aux symboles les plus probables.</p>
 
-      <p>J’ai regardé ce que ça donnait sur le fichier en haut de cette page. La première image occupe 56 865 octets, la deuxième 12 918 et la troisième 4 664. Les trois font pourtant exactement la même taille à l’écran.</p>
+      <p>J’ai regardé ce que ça donnait sur <a href="#concert">la vidéo du concert</a>. La première image occupe 56 865 octets, la deuxième 12 918 et la troisième 4 664. Les trois font pourtant exactement la même taille à l’écran.</p>
 
-      <p>Et si vous déplacez le curseur directement à la dixième seconde, faut-il repartir du début pour retrouver le sapin ? Dans ce fichier, j’ai compté 21 images qui se décodent sans avoir besoin des précédentes, soit environ une par seconde. Le lecteur peut repartir de l’une d’elles et ne décoder que ce qui lui manque pour arriver à l’instant demandé.</p>
+      <p>Et si vous déplacez le curseur directement à la dixième seconde, faut-il repartir du début pour retrouver le sapin ? Les grands pics orange de l’histogramme sous la vidéo correspondent aux 21 images qui se décodent sans avoir besoin des précédentes, soit environ une par seconde. Le lecteur peut repartir de l’une d’elles et ne décoder que ce qui lui manque pour arriver à l’instant demandé.</p>
 
       <h2>Et dans l’autre sens ?</h2>
 
@@ -83,7 +102,7 @@
 
       <p>Pour que la vidéo démarre vite, il faut pouvoir décoder le début sans attendre la fin du téléchargement. Pour qu’elle continue à se lire, il faut ensuite tenir la cadence. Ici, ça revient à sortir en moyenne une image toutes les <strong>33 millisecondes</strong>. C’est à cette deuxième partie du problème que j’ai consacré mon été.</p>
 
-      <h2>Mon stage chez Videolabs</h2>
+      <h2 id="stage">Mon stage chez Videolabs</h2>
 
       <p>Petite précision au passage. Si vous téléchargez la vidéo, vous récupérez un fichier MP4. C’est le conteneur qui réunit, entre autres, la piste audio et la piste vidéo. Cette dernière est encodée en <a href="https://www.itu.int/rec/T-REC-H.264">H.264</a>. Vous n’avez donc pas eu besoin d’une seule ligne de mon code pour la regarder.</p>
 
@@ -114,6 +133,8 @@
       <p>Quand j’ai repris <code>morph</code>, une version NEON existait déjà pour les échantillons de 8 bits. Mon travail consistait à l’adapter au cas où ils sont stockés sur 16 bits. J’aurais bien aimé qu’il suffise de remplacer tous les 8 par des 16.</p>
 
       <p>Prenons une vidéo sur 10 bits. La valeur maximale est 1 023. Même quand je ne veux rien changer à mon image, donc avec <code>alpha = 256</code> et <code>beta = 0</code>, le produit intermédiaire vaut déjà 261 888 pour un pixel blanc. Il ne tient plus sur 16 bits. Pour traiter mes huit valeurs, je vais donc avoir besoin, en plein milieu du calcul, de deux registres de quatre valeurs sur 32 bits. Puis il va falloir réussir à les remettre dans un seul.</p>
+
+      <div id="neon"></div>
 
       <p>Et si je laissais GCC se débrouiller ? J’ai recompilé la fonction C pour le Cortex-A72 de mon Raspberry Pi. GCC a bien vectorisé la boucle. Voilà ce qu’il produit, à côté de la boucle que j’ai écrite pendant mon stage.</p>
 
@@ -178,7 +199,7 @@
 
       <p>On peut aider le compilateur en réécrivant le C ou en utilisant des <em>intrinsics</em>, des fonctions qui donnent accès aux instructions vectorielles depuis le C. Sur cette boucle, la question qui m’intéressait ensuite était un peu différente. Une fois que j’avais choisi mes instructions, dans quel ordre est-ce que j’allais les écrire ?</p>
 
-      <h2>Que fait le processeur entre deux additions ?</h2>
+      <h2 id="cpu">Que fait le processeur entre deux additions ?</h2>
 
       <p>J’ai longtemps eu du processeur l’image d’une calculatrice extrêmement rapide. Je prends A et B, je les additionne, je mets le résultat dans C et, de temps en temps, je vais chercher A et B un peu plus loin en mémoire. On peut déjà écrire pas mal d’assembleur avec cette représentation. Elle explique en revanche assez mal pourquoi le simple fait d’intervertir deux lignes peut accélérer un programme.</p>
 
@@ -235,9 +256,144 @@
         <figcaption>Extrait de ma <a href="https://code.videolan.org/videolan/dav2d/-/merge_requests/744">merge request !744</a>. Chaque paire de lignes correspond à une largeur de bloc.</figcaption>
       </figure>
 
-      <p>De 8 à 64 pixels de large, je vais à peu près 2,4 fois plus vite sur cette fonction. Et puis il y a les deux premières lignes du tableau.</p>
+      <p>De 8 à 64 pixels de large, je vais à peu près 2,4 fois plus vite sur cette fonction. Et puis il y a le cas des blocs de quatre pixels.</p>
 
       <p>Je viens de passer un bon moment à vous expliquer l’intérêt de faire rentrer huit valeurs dans un registre. Alors pourquoi est-ce que j’obtiens ma plus forte accélération, un facteur 6,57, précisément quand je n’en mets que quatre ?</p>
+      <h2 id="quatre">Il manque une boucle</h2>
+
+      <p>Qu’est-ce que j’ai chronométré exactement ? Dans le <a href="https://code.videolan.org/videolan/dav2d/-/blob/583c794bf37b221181e9e0d2c382800b90c5bf2c/tests/checkasm/mc.c">test de <code>morph</code></a>, on vérifie toutes sortes de rectangles, puis on chronomètre des carrés. La première mesure porte donc sur un bloc de 4 × 4 pixels. Pour traiter seize valeurs, le temps passé à se demander si on est arrivé au bout de la ligne commence à compter.</p>
+
+      <p>Si vous reprenez <a href="#boucles">ma boucle</a>, je tiens deux comptes. Combien de pixels me reste-t-il à traiter sur cette ligne ? Combien de lignes me reste-t-il dans le bloc ? Pour une largeur de quatre, la première question ne se pose plus. Chaque ligne tient dans un seul chargement de 64 bits. Dans <a href="https://code.videolan.org/videolan/dav2d/-/merge_requests/744/diffs">la version intégrée</a>, je charge deux lignes, je traite les huit valeurs, j’écris les deux lignes et il me reste à faire exactement la même chose une deuxième fois.</p>
+
+      <p>Il faut aussi regarder à quoi je compare mon code pour obtenir ce fameux ×6,57. En recompilant le C pour cet article, j’ai eu la curiosité de regarder les quelques lignes qui précèdent la boucle vectorielle.</p>
+
+      <pre class="formula"><code>sub     w13, w4, #1     // largeur − 1
+        …
+cmp     w13, 8
+bls     .L186           // vers le calcul scalaire</code></pre>
+
+      <p>Pour une largeur de quatre, le processeur ne rentre même pas dans la boucle que je vous ai montrée. Et pour huit non plus ! C’est une piste, qui à elle seule n’explique donc pas l’écart entre les deux mesures. Pour départager le coût des boucles et celui du calcul, il faudrait reprendre le binaire du stage, puis chronométrer les variantes une modification à la fois.</p>
+
+      <h2 id="pixel">Le pixel qui aurait dû être noir</h2>
+
+      <p>Avant de vous montrer comment j’ai gagné du temps, voilà comment j’en ai perdu. J’ai retrouvé dans mon historique local quatre messages de commit du 16 juillet, écrits à quelques heures d’intervalle.</p>
+
+      <ol class="logbook" aria-label="Historique local du 16 juillet 2026">
+        <li><code>19d51e86</code> <samp>v0.2 : looperestoration compile mais pas testable</samp></li>
+        <li><code>e55de524</code> <samp>v0.3 : fonctionne sauf quand faut clip a ff</samp></li>
+        <li><code>7181ccb2</code> <samp>v0.3.1 : print de debug</samp></li>
+        <li><code>de13ef2f</code> <samp>v1 : je peux crever en paix</samp></li>
+      </ol>
+
+      <p>Je travaillais sur <a href="https://code.videolan.org/videolan/dav2d/-/merge_requests/764"><code>gdf_add</code></a>. Vers la fin du décodage, un filtre d’AV2, le <a href="https://av2.aomedia.org/v1.0.0/20260528_38f28e7_AV2_Spec_v1.0.0.pdf#page=21" lang="en">Guided Detail Filter</a>, peut accentuer certains détails de l’image. Ma fonction se charge d’appliquer la correction calculée pour chaque pixel. Elle peut aussi bien l’éclaircir que l’assombrir.</p>
+
+      <p>Comment est-ce que je m’aperçois qu’un pixel est faux ? Je n’ai pas un film de deux heures à regarder en espérant voir un point blanc. Le <a href="https://code.videolan.org/videolan/dav2d/-/blob/5e2d575a1ef3c06341fbf2a61c90d11caa235c71/tests/checkasm/looprestoration.c">test de checkasm</a> tire au hasard les dimensions du bloc, les pixels, les erreurs, le facteur d’échelle et les zones à préserver. Il prépare deux copies des mêmes données. <code>call_ref</code> lance le C sur l’une, <code>call_new</code> lance mon assembleur sur l’autre. On compare ensuite les sorties pixel par pixel.</p>
+
+      <p>Prenons un pixel très sombre qui vaut 2 et auquel je dois enlever 3. Je trouve −1. Comme ma sortie est sur 8 bits non signés, tout ce qui est négatif doit être ramené à zéro. Or, sur 16 bits, −1 s’écrit <code>0xffff</code>. Si je lis ces mêmes bits comme un entier non signé, je trouve 65 535. Et quand je demande de ramener 65 535 entre 0 et 255, j’obtiens du blanc.</p>
+
+      <div id="saturation"></div>
+
+      <p>La correction du dernier commit tient essentiellement au remplacement de <code>uqxtn</code> et <code>uqxtn2</code> par <code>sqxtun</code> et <code>sqxtun2</code>. Je voulais bien un résultat <em>non signé</em>. J’avais juste oublié que la question se posait aussi pour l’entrée. Cette histoire concerne ma première version de travail. Vous ne retrouverez plus ces instructions dans la boucle finalement fusionnée.</p>
+
+      <h2 id="masque">Est-ce que ça va plus vite si je fais le calcul pour rien ?</h2>
+
+      <p>Sur certains blocs de 4 × 4 pixels, on doit conserver l’image telle quelle. En C, c’est réglé en une ligne. Si le bit correspondant au bloc est à 1 dans <code>ll_mask</code>, on passe au bloc suivant.</p>
+
+      <p>En assembleur, je lis huit pixels côte à côte sur chacune de mes quatre lignes. J’ai donc la moitié de chaque ligne qui appartient à un bloc, et l’autre moitié à son voisin. Qu’est-ce que je fais si je dois corriger celui de gauche et laisser tranquille celui de droite ?</p>
+
+      <p>Dans <a href="https://code.videolan.org/videolan/dav2d/-/merge_requests/764/diffs">ma première version intégrée</a>, je séparais les deux blocs avec <code>uzp1</code> et <code>uzp2</code>. Je pouvais alors tester chaque bloc indépendamment. Il fallait ensuite tout réentrelacer avec <code>zip1</code> et <code>zip2</code> pour réécrire les pixels dans leur ordre d’origine.</p>
+
+      <p>Il y a une solution beaucoup plus simple. La correction est proportionnelle à un coefficient qu’on appelle <code>scale</code>. Par combien faut-il multiplier une erreur pour être absolument certain de ne pas modifier le pixel ?</p>
+
+      <div id="gdf"></div>
+
+      <p>Dans la <a href="https://code.videolan.org/videolan/dav2d/-/merge_requests/783/diffs">version suivante</a>, je me sers des deux bits pour fabriquer un masque. Avec <code>bic</code>, je mets le coefficient à zéro uniquement là où je veux conserver les pixels. Je peux alors dérouler le même calcul sur toute la ligne. Si les deux blocs sont à préserver, je les saute directement, avant même de charger les pixels.</p>
+
+      <p>Sur mon Cortex-A72, je suis passé de <strong>×6,85 à ×7,67</strong> par rapport au C. Il y a tout de même un piège dans la manière de raconter cette optimisation. Dans la version de checkasm que j’utilisais, le test de correction tirait le masque au hasard, puis le remettait entièrement à zéro avant de chronométrer le bloc de 64 × 64. Pendant cette mesure, les deux blocs étaient donc à traiter. Ce chiffre mesure le gain sur ce cas précis. Il ne me dit pas ce que coûte un bloc sur deux laissé intact.</p>
+
+      <h2 id="mesurer">Où sont passés mes cycles ?</h2>
+
+      <p>Pour vous donner une idée des étapes intermédiaires, le 17 juillet, j’avais noté « 3,08x » dans le titre d’un <a href="#compteur">commit de travail</a>. Une dizaine de jours plus tard, la première version intégrée affichait ×6,85. Entre les deux, j’avais changé jusqu’à la façon de charger les pixels. Comment savoir quelle modification avait vraiment servi ?</p>
+
+      <p>À l’échelle de la boucle, je pouvais isoler une idée, relancer checkasm et revenir en arrière. Dans ce commit, par exemple, pour savoir si j’étais arrivé au bout d’une ligne, j’incrémentais un compteur, je le comparais au nombre de blocs, puis je décidais si je repartais pour un tour. J’avais pourtant ce nombre dès le départ. Autant compter à rebours.</p>
+
+      <figure class="choices" id="compteur">
+        <div class="asm">
+          <div><span class="label">En partant de zéro</span><pre><code><b>add</b>   w8, w8, #1
+<b>cmp</b>   w8, w4
+<b>b.lt</b>  2b</code></pre></div>
+          <div><span class="label">En partant du nombre de blocs</span><pre><code><b>sub</b>   w8, w8, #1
+<b>cbnz</b>  w8, 2b</code></pre></div>
+        </div>
+        <figcaption>Diff du commit local <code>60f3b95b</code>, limité à la fin de la boucle. <code>2b</code> renvoie à l’étiquette 2 qui précède ces instructions.</figcaption>
+      </figure>
+
+      <p>J’ai économisé une comparaison à chaque tour. Combien de cycles ? Ça dépend de ce qui occupait le processeur à cet endroit. Si la comparaison s’exécutait pendant qu’on attendait une donnée, j’ai très bien pu gagner zéro cycle. Le ×3,08 noté dans mon historique concerne la fonction entière comparée au C. Il ne permet pas de chiffrer le gain de ces deux lignes.</p>
+
+      <h2 id="registres">J’ai réussi à économiser un registre. Et après ?</h2>
+
+      <p>Une autre de mes fonctions, <a href="https://code.videolan.org/videolan/dav2d/-/merge_requests/754"><code>sad_refine_mv</code></a>, nous ramène à la main du chef d’orchestre. Je vous ai dit que c’était l’encodeur qui cherchait le mouvement. Dans certains cas, AV2 demande aussi au décodeur d’affiner localement une prédiction. On essaie de petits déplacements autour de la position de départ et on regarde, pour chacun d’eux, à quel point deux blocs se ressemblent.</p>
+
+      <p>Pour ça, je soustrais les pixels qui se font face, je prends les valeurs absolues et je les additionne. C’est la <em lang="en">Sum of Absolute Differences</em>, d’où le nom de la fonction. À la fin de la recherche, il me reste entre autres deux petites valeurs à écrire en mémoire, le déplacement vertical et le déplacement horizontal. Elles occupent un octet chacune.</p>
+
+      <p>Au cours de la revue, Martin m’a proposé de garder une constante dans un registre général pour éviter de la récupérer à plusieurs reprises depuis un registre vectoriel. Il me manquait justement un registre. Comme mes deux coordonnées allaient finir côte à côte en mémoire, autant les ranger ensemble dès le départ. En simplifiant, voilà les deux possibilités que j’avais en tête.</p>
+
+      <figure class="choices">
+        <div class="asm">
+          <div><span class="label">Deux octets indépendants</span><pre><code><b>mov</b>   w10, w4
+<b>mov</b>   w11, w8
+…
+<b>strb</b>  w10, [x7]
+<b>strb</b>  w11, [x7, #1]</code></pre></div>
+          <div><span class="label">Les deux dans le même registre</span><pre><code><b>mov</b>   w10, w4
+<b>bfi</b>   w10, w8, #8, #8
+…
+<b>strh</b>  w10, [x7]</code></pre></div>
+        </div>
+        <figcaption>Extraits simplifiés pour isoler le rangement des deux coordonnées. <code>bfi</code> insère ici les huit bits de la seconde juste après ceux de la première.</figcaption>
+      </figure>
+
+      <p>J’étais assez content de moi. Un registre et une instruction de moins. Salomé Thirot m’a fait remarquer que je venais aussi de créer une dépendance. Les deux <code>mov</code> pouvaient partir indépendamment. Mon <code>bfi</code>, lui, doit attendre le contenu de <code>w10</code>, et le stockage doit à son tour attendre le <code>bfi</code>.</p>
+
+      <p>Dans le <a href="https://code.videolan.org/videolan/dav2d/-/commit/13fe72c71b0e3c07d8f1aeb51908240b3a1e893c">code qui a été retenu</a>, vous trouverez finalement deux <code>strb</code>. J’ai emprunté un registre supplémentaire, <code>x19</code>, dont je sauvegarde le contenu sur la pile à l’entrée de la fonction et que je restaure à la sortie. Deux accès mémoire en plus, payés une seule fois par appel. Sur mon Raspberry Pi, cette variante était légèrement plus rapide.</p>
+
+      <h2 id="splat">Comment faire rentrer six octets dans seize ?</h2>
+
+      <p>Pour <a href="https://code.videolan.org/videolan/dav2d/-/merge_requests/811/diffs"><code>splat_mv</code></a>, ma dernière proposition de l’été, j’ai passé un certain temps sur une opération qui paraît assez élémentaire. J’ai six octets. J’aimerais bien les recopier plusieurs fois de suite.</p>
+
+      <p>Ces six octets contiennent des informations de mouvement qu’on veut garder pour d’autres images. Appelons-les A, B, C, D, E et F. Dans un registre NEON de seize octets, j’arrive à ranger deux copies et les quatre premiers octets de la troisième. Si j’écris à nouveau le même registre juste derrière, la troisième copie devient <code>ABCDAB</code>. Il fallait reprendre à E.</p>
+
+      <div id="splat-demo"></div>
+
+      <p>Le motif retombe sur ses pieds au bout de 48 octets. J’ai donc préparé <a href="https://code.videolan.org/videolan/dav2d/-/commit/1a83de98b82b9348b812ccee0984094d91fbc1b9">trois listes d’indices</a> qui commencent respectivement à 0, 4 et 2. L’instruction <code>tbl</code> va chercher, pour chaque octet de sortie, l’octet d’entrée désigné par l’indice. Trois instructions de ce type me donnent huit copies complètes, que je peux ensuite écrire par paquets de 48 octets sur les lignes assez larges.</p>
+
+      <p>Sur l’ensemble du stage, <a href="https://code.videolan.org/videolan/dav2d/-/merge_requests?scope=all&amp;state=merged&amp;author_username=Maxime2">cinq de mes propositions</a> ont été intégrées à dav2d. <a href="https://code.videolan.org/videolan/dav2d/-/merge_requests/811">Celle-ci</a> est encore ouverte au moment où j’écris ces lignes.</p>
+
+      <h2 id="revue">Qui relit mes trois lignes d’assembleur ?</h2>
+
+      <p>Je travaillais dans les bureaux de Videolabs. Assez paradoxalement, les gens avec qui je discutais le plus de mon code n’y étaient pas. Je choisissais une fonction dans le wiki du projet, je regardais le C et, quand j’avais de la chance, quelqu’un avait déjà écrit une version pour une autre profondeur de pixels. Je commençais par noter quelles lignes charger, dans quels registres les ranger et à quel moment je pouvais écraser chacune des valeurs. Une bonne partie de mes questions se réglait ensuite sur IRC ou dans les commentaires de la <em>merge request</em>.</p>
+
+      <p>Il m’a fallu un peu de temps pour comprendre pourquoi des gens qui travaillent chez Arm consacrent une partie de leur journée à relire le code d’un stagiaire d’une autre entreprise, sur un projet que tout le monde pourra récupérer gratuitement.</p>
+
+      <p>En discutant avec Salomé, qui travaille dans l’équipe SIMD Performance d’Arm, j’ai fini par prendre la question dans l’autre sens. Si demain, à qualité égale, une vidéo se lit sans saccades sur un téléphone et fait chauffer celui d’à côté, qui va se demander quelle part de la différence vient de la puce et quelle part vient du décodeur ? Pour Arm, il y a un intérêt assez direct à ce que les logiciels qui tournent sur ses processeurs sachent s’en servir. Et les difficultés que rencontre l’équipe en écrivant ces logiciels peuvent à leur tour remonter aux gens qui conçoivent les processeurs.</p>
+
+      <h2 id="ia">Et l’IA dans tout ça ?</h2>
+
+      <p>Il y a une question que j’ai trouvée assez pratique à poser à un modèle de langage. Comment s’appelle l’instruction qui fait ce que je viens de passer trois lignes à décrire ? Pour reprendre mon pixel blanc, je cherche à passer de seize bits signés à huit bits non signés, en ramenant les valeurs qui dépassent aux deux extrémités de l’intervalle. Bonne chance pour retrouver <code>sqxtun</code> dans un index si vous ne savez pas déjà à peu près comment Arm nomme ses instructions.</p>
+
+      <p>Je m’en servais surtout pour retrouver une instruction ou une courte séquence, que j’allais ensuite vérifier dans la <a href="https://developer.arm.com/-/media/Arm%20Developer%20Community/PDF/Neon%20Programmers%20Guide/102159_0104_01_CodingForNeon.pdf?revision=a3235e10-ded9-4ac8-a415-badcafdd56a6#page=28">documentation d’Arm</a> et tester. Pour une fonction entière, ce qui me prenait du temps était souvent de trouver une autre façon de disposer les données. Une fois que j’avais décidé de multiplier par zéro les pixels à préserver, trouver le nom de l’instruction qui efface les bons bits était la partie facile.</p>
+
+      <p>La ressource sur laquelle j’ai probablement passé le plus de temps reste un livre qu’on m’a conseillé au début du stage, <cite lang="en">Computer Architecture: A Quantitative Approach</cite>, de Hennessy et Patterson. J’en ai lu la quasi-totalité. J’aurais assez peu parié, en arrivant, que j’allais passer autant de temps à lire pour finir par supprimer quelques lignes de code.</p>
+
+      <h2 id="amdahl">Est-ce que ma vidéo se lit dix fois plus vite ?</h2>
+
+      <p>Dans <a href="https://code.videolan.org/videolan/dav2d/-/merge_requests/778">ma version de <code>gdf_add</code> sur 16 bits</a>, j’ai obtenu un facteur 10,81 en 12 bits, tous les blocs étant à traiter. En 10 bits, dans la même configuration, j’obtenais 7,45. Ça peut paraître curieux d’aller plus vite avec des valeurs plus grandes. Le décalage à appliquer vaut ici <code>12 − profondeur</code>. En 12 bits il vaut zéro, ce qui me permet de sauter toute une série d’instructions d’arrondi et de correction du signe.</p>
+
+      <p>Supposons maintenant qu’avant optimisation il faille 100 millisecondes pour décoder une image, dont 5 passées dans ma fonction. Même si j’arrivais à la faire disparaître complètement, il resterait toujours 95 millisecondes de travail. C’est le principe de la <a href="https://www-inst.eecs.berkeley.edu/~n252/paper/Amdahl.pdf">loi d’Amdahl</a>.</p>
+
+      <div id="amdahl-demo"></div>
+
+      <p>Les 5 millisecondes de départ sont un exemple. Pour connaître la vraie proportion, il faudrait prendre une vidéo AV2, mesurer le temps passé dans les différentes fonctions du décodeur, puis recommencer après optimisation. Si je réencode le concert du début en AV2, il y a deux moments que j’aimerais bien comparer. Est-ce que le processeur passe son temps au même endroit quand le téléphone est presque immobile et quand je zoome sur les violons ?</p>
     </article>
   </main>
 </body>
