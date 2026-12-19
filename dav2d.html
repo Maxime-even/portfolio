@@ -3,12 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mon stage chez Videolabs · Du concert de Noël à l’assembleur Arm NEON · Maxime Even</title>
-  <meta name="description" content="Comment décode-t-on une vidéo en temps réel ? Retour sur mon stage chez Videolabs et ma première contribution en assembleur AArch64 NEON au décodeur AV2 dav2d.">
+  <title>Optimiser un décodeur vidéo en assembleur Arm · Maxime Even</title>
+  <meta name="description" content="Mon stage chez Videolabs sur le décodeur AV2 dav2d. Du calcul d’un résidu à l’ordonnancement des instructions sur un processeur Arm, avec deux boucles NEON commentées.">
   <link rel="stylesheet" href="style.css?v=fe5067ef47">
-  <link rel="stylesheet" href="dav2d/article.css?v=bfed1a3110">
-  <link rel="stylesheet" href="dav2d/lecture.css?v=2f7418574a">
-  <script defer src="dav2d/lecture.js?v=dda8b9985e"></script>
+  <link rel="stylesheet" href="dav2d/article.css?v=72372a1216">
+  <script defer src="dav2d/lecture.js?v=00803b06c6"></script>
 </head>
 <body>
   <header class="site-header column">
@@ -18,139 +17,117 @@
       <a href="cv.pdf">CV</a>
     </nav>
   </header>
-
   <main class="column">
     <article>
       <video id="concert" width="1280" height="720" controls muted autoplay playsinline preload="metadata"
-             aria-label="Concert de Noël. L’orchestre joue au pied du sapin, puis la caméra zoome sur le chef et les violons.">
+             aria-label="Concert de Noël. L’orchestre joue au pied du sapin, puis la caméra zoome sur les musiciens.">
         <source src="dav2d/orchestre.mp4" type="video/mp4">
-        <a href="dav2d/orchestre.mp4">Voir la vidéo du concert de Noël</a>
       </video>
+      <h1>Optimiser un décodeur vidéo en assembleur Arm</h1>
+      <p>Sans compression, ces vingt secondes d’images représenteraient environ 1,7 Go. Le fichier transmis pèse 5,3 Mo. Pour le lire à 30 images par seconde, le décodeur doit reconstruire une image toutes les 33 millisecondes en moyenne.</p>
+      <nav class="contents" aria-label="Sommaire">
+        <a href="#compression">Compression</a>
+        <a href="#neon">SIMD</a>
+        <a href="#cpu">Pipeline</a>
+        <a href="#ordonner">Ordonnancement</a>
+        <a href="#boucles">C et assembleur</a>
+        <a href="#ia">LLM</a>
+      </nav>
 
-      <h1>Comment cette vidéo a‑t‑elle pu se lancer aussi vite ?</h1>
+      <h2 id="compression">La prédiction par blocs</h2>
+      <p id="sapin">Deux images consécutives d’une vidéo sont généralement très proches. Lorsqu’un objet se déplace, on retrouve une grande partie de ses pixels à une autre position dans l’image suivante. La prédiction par blocs permet d’exploiter cette redondance.</p>
+      <p>L’encodeur découpe l’image en blocs de taille variable. Pour chaque bloc, il peut construire une <strong>prédiction</strong> à partir des pixels voisins déjà reconstruits dans l’image courante (prédiction intra) ou à partir d’une autre image (prédiction inter).</p>
+      <p>Dans le cas le plus simple de prédiction inter, un <strong>vecteur de mouvement</strong> indique où retrouver le bloc dans l’image de référence. Il reste à coder l’écart entre le bloc courant et sa prédiction, appelé <strong>résidu</strong>. L’encodeur transforme ce résidu puis réduit la précision des coefficients obtenus pour les coder sur moins de bits. C’est la quantification. Le décodeur reconstruit le bloc en ajoutant à la prédiction le résidu décodé.</p>
+      <p>La vue <em>Différence</em> compare les pixels de deux images successives aux mêmes coordonnées. La vue <em>Résidu</em> les compare après compensation du mouvement. Plus une zone est sombre, plus l’écart est faible. Les deux cartes représentent la valeur absolue de cet écart, amplifiée cinq fois.</p>
 
-      <p>Si je vous avais envoyé les deux premières images de ce magnifique concert de Noël pixel par pixel, elles auraient déjà pris plus de place que la vidéo entière, son compris.</p>
-
-      <p>Faisons le calcul. La version que vous venez de voir fait 1 280 × 720 pixels. Si je veux conserver la couleur de chaque pixel, je peux prendre trois valeurs comprises entre 0 et 255, une pour le rouge, une pour le vert et une pour le bleu. Ça me fait un octet par composante, donc trois octets par pixel. Pour deux images, j’en suis déjà à 5,53 Mo. Le fichier complet pèse <strong>5,32 Mo</strong>.</p>
-
-      <p>Il me reste tout de même 609 images à vous faire parvenir.</p>
-
-      <p>À raison d’une trentaine d’images par seconde, ces vingt secondes de musique représentent un peu plus de 563 millions de pixels, soit 1,69 Go en RVB brut. Avec les mêmes 611 images en 4K UHD (3 840 × 2 160), on serait à 15,2 Go. Or, jusqu’à preuve du contraire, vous n’avez ni épuisé votre forfait 5G ni fait exploser votre box en ouvrant cette page.</p>
-
-      <details class="contents">
-        <summary>Aller directement à une partie de l’article</summary>
-        <ol>
-          <li><a href="#sapin">Compression et lecture vidéo</a></li>
-          <li><a href="#stage">Mon stage chez Videolabs</a></li>
-          <li><a href="#neon">Les registres NEON</a> et <a href="#boucles">les deux boucles assembleur</a></li>
-          <li><a href="#cpu">Le pipeline du processeur</a></li>
-          <li><a href="#quatre">Mesures sur Raspberry Pi et cas des quatre pixels</a></li>
-          <li><a href="#pixel">Le pixel blanc et checkasm</a></li>
-          <li><a href="#masque">Les deux blocs de gdf_add</a> et <a href="#mesurer">les cycles gagnés</a></li>
-          <li><a href="#registres">Le registre de trop dans sad_refine_mv</a></li>
-          <li><a href="#splat">Les six octets de splat_mv</a></li>
-          <li><a href="#revue">La revue de code</a> et <a href="#ia">la place de l’IA</a></li>
-          <li><a href="#amdahl">L’effet sur la vidéo entière</a></li>
-        </ol>
-      </details>
-
-      <h2 id="sapin">Faut-il vraiment vous renvoyer le sapin ?</h2>
-
-      <p>Au début de la <a href="#concert">vidéo</a>, juste au-dessus de l’orchestre, il y a un grand écran sur lequel il ne se passe absolument rien. Dès la première image, on peut déjà se demander quel intérêt il y a à écrire plusieurs milliers de fois à peu près la même couleur.</p>
-
-      <p>C’est précisément le genre de répétition qu’on cherche à exploiter quand on compresse une vidéo. Le codec, contraction de <em>codeur</em> et de <em>décodeur</em>, définit la façon de la représenter pour pouvoir la reconstruire à la lecture. On peut par exemple découper l’image en blocs et, pour chacun d’eux, essayer de prédire son contenu à partir de ce qu’on a déjà reconstruit autour. Au milieu de l’écran, prolonger la couleur des pixels du dessus devrait donner une assez bonne approximation. Le long de son cadre noir, on aurait plutôt intérêt à prolonger le bord dans la bonne direction. C’est le principe de la prédiction <em>intra</em>.</p>
-
-      <p>Un trentième de seconde plus tard, on dispose de nettement plus d’informations pour faire notre prédiction, puisqu’on a déjà une image entière de l’orchestre. Pour le sapin, on peut aller chercher le même bloc au même endroit dans l’image précédente. Pour la main du chef d’orchestre, il va probablement falloir chercher un peu à côté.</p>
-
-      <p>C’est l’encodeur qui fait cette recherche. Il peut indiquer au décodeur dans quelle image retrouver le bloc et de combien de pixels se décaler horizontalement et verticalement. Ce déplacement est appelé <em>vecteur de mouvement</em>. On parle cette fois de prédiction <em>inter</em>.</p>
-
-      <p>Vers la dixième seconde, je commence à zoomer. Même le sapin se déplace dans l’image. Si on soustrait simplement deux images successives, on retrouve alors une bonne partie des contours de la scène. Regardez ce qu’il en reste si on déplace d’abord les blocs pour essayer de les faire coïncider.</p>
-
-      <figure class="motion">
-        <div class="modes" role="radiogroup" aria-label="Comparer les étapes de la compensation de mouvement">
-          <label><input id="original" type="radio" name="vue" checked><span>Image</span></label>
-          <label><input id="difference" type="radio" name="vue"><span>Différence brute</span></label>
-          <label><input id="compensation" type="radio" name="vue"><span>Après compensation</span></label>
+      <figure class="motion" data-view="comparer">
+        <div class="modes" role="group" aria-label="Représentation du mouvement" hidden>
+          <button type="button" data-mode="image" aria-pressed="false">Image</button>
+          <button type="button" data-mode="blocs" aria-pressed="false">Blocs</button>
+          <button type="button" data-mode="vecteurs" aria-pressed="false">Vecteurs</button>
+          <button type="button" data-mode="difference" aria-pressed="false">Différence</button>
+          <button type="button" data-mode="residu" aria-pressed="false">Résidu</button>
+          <button type="button" data-mode="comparer" aria-pressed="true">Comparer</button>
         </div>
-        <img class="original" src="dav2d/image.jpg" alt="Un personnage devant un enchevêtrement de tuyaux." width="1024" height="576">
-        <img class="difference" src="dav2d/difference.jpg" alt="Dans la différence brute, on distingue encore les contours de la plupart des tuyaux." width="1024" height="576">
-        <img class="compensation" src="dav2d/compensation.jpg" alt="Après compensation du mouvement, les tuyaux s’effacent presque entièrement. Il reste des détails autour du personnage." width="1024" height="576">
-        <figcaption>Observez les tuyaux en haut à gauche. Plus l’image des différences est sombre, plus la prédiction est proche de l’original. <a href="https://commons.wikimedia.org/wiki/File:Motion_compensation_example-original.jpg"><cite>Elephants Dream</cite></a>, © 2006 Blender Foundation / Netherlands Media Art Institute. <a href="https://commons.wikimedia.org/wiki/File:Motion_compensation_example-difference.jpg">Différence</a> et <a href="https://commons.wikimedia.org/wiki/File:Motion_compensation_example-compensated_difference.jpg">compensation</a> par Intgr, <a href="https://creativecommons.org/licenses/by/2.5/">CC BY 2.5</a>.</figcaption>
+        <div class="frame">
+          <div class="sheet"><img src="dav2d/mouvement.png" width="768" height="1296" alt="" decoding="async"></div>
+          <div class="before"><img src="dav2d/mouvement.png" width="768" height="1296" alt="" decoding="async"></div>
+          <svg viewBox="0 0 768 432" aria-hidden="true" focusable="false" class="field">
+            <path d="M48 0v432 M96 0v432 M144 0v432 M192 0v432 M240 0v432 M288 0v432 M336 0v432 M384 0v432 M432 0v432 M480 0v432 M528 0v432 M576 0v432 M624 0v432 M672 0v432 M720 0v432 M0 48h768 M0 96h768 M0 144h768 M0 192h768 M0 240h768 M0 288h768 M0 336h768 M0 384h768" fill="none" stroke="#fff" stroke-opacity=".42" stroke-width="1"/>
+            <g stroke="currentColor" stroke-width="2.35" fill="none" stroke-linecap="round" stroke-linejoin="round"><path transform="translate(24 24) rotate(29.7)" d="M0 0H16.12m-5.00 -3.80L16.12 0l-5.00 3.80"/><path transform="translate(72 24) rotate(167.5)" d="M0 0H18.44m-5.00 -3.80L18.44 0l-5.00 3.80"/><path transform="translate(120 24) rotate(123.7)" d="M0 0H7.21m-2.88 -2.19L7.21 0l-2.88 2.19"/><path transform="translate(168 24) rotate(45.0)" d="M0 0H11.31m-4.53 -3.44L11.31 0l-4.53 3.44"/><path transform="translate(216 24) rotate(90.0)" d="M0 0H12.00m-4.80 -3.65L12.00 0l-4.80 3.65"/><path transform="translate(264 24) rotate(90.0)" d="M0 0H12.00m-4.80 -3.65L12.00 0l-4.80 3.65"/><path transform="translate(312 24) rotate(90.0)" d="M0 0H18.00m-5.00 -3.80L18.00 0l-5.00 3.80"/><path transform="translate(360 24) rotate(153.4)" d="M0 0H13.42m-5.00 -3.80L13.42 0l-5.00 3.80"/><path transform="translate(408 24) rotate(104.0)" d="M0 0H8.25m-3.30 -2.51L8.25 0l-3.30 2.51"/><path transform="translate(456 24) rotate(90.0)" d="M0 0H8.00m-3.20 -2.43L8.00 0l-3.20 2.43"/><path transform="translate(504 24) rotate(153.4)" d="M0 0H13.42m-5.00 -3.80L13.42 0l-5.00 3.80"/><path transform="translate(552 24) rotate(156.8)" d="M0 0H15.23m-5.00 -3.80L15.23 0l-5.00 3.80"/><path transform="translate(600 24) rotate(126.9)" d="M0 0H10.00m-4.00 -3.04L10.00 0l-4.00 3.04"/><path transform="translate(648 24) rotate(143.1)" d="M0 0H10.00m-4.00 -3.04L10.00 0l-4.00 3.04"/><path transform="translate(696 24) rotate(146.3)" d="M0 0H14.42m-5.00 -3.80L14.42 0l-5.00 3.80"/><path transform="translate(744 24) rotate(156.0)" d="M0 0H19.70m-5.00 -3.80L19.70 0l-5.00 3.80"/><path transform="translate(24 72) rotate(23.2)" d="M0 0H15.23m-5.00 -3.80L15.23 0l-5.00 3.80"/><path transform="translate(72 72) rotate(26.6)" d="M0 0H13.42m-5.00 -3.80L13.42 0l-5.00 3.80"/><path transform="translate(120 72) rotate(31.0)" d="M0 0H11.66m-4.66 -3.55L11.66 0l-4.66 3.55"/><path transform="translate(168 72) rotate(36.9)" d="M0 0H10.00m-4.00 -3.04L10.00 0l-4.00 3.04"/><path transform="translate(216 72) rotate(90.0)" d="M0 0H8.00m-3.20 -2.43L8.00 0l-3.20 2.43"/><path transform="translate(264 72) rotate(29.1)" d="M0 0H20.59m-5.00 -3.80L20.59 0l-5.00 3.80"/><path transform="translate(312 72) rotate(90.0)" d="M0 0H10.00m-4.00 -3.04L10.00 0l-4.00 3.04"/><path transform="translate(360 72) rotate(60.3)" d="M0 0H16.12m-5.00 -3.80L16.12 0l-5.00 3.80"/><path transform="translate(408 72) rotate(99.5)" d="M0 0H12.17m-4.87 -3.70L12.17 0l-4.87 3.70"/><path transform="translate(456 72) rotate(108.4)" d="M0 0H6.32m-2.53 -1.92L6.32 0l-2.53 1.92"/><path transform="translate(504 72) rotate(123.7)" d="M0 0H7.21m-2.88 -2.19L7.21 0l-2.88 2.19"/><path transform="translate(552 72) rotate(180.0)" d="M0 0H16.00m-5.00 -3.80L16.00 0l-5.00 3.80"/><path transform="translate(600 72) rotate(143.1)" d="M0 0H10.00m-4.00 -3.04L10.00 0l-4.00 3.04"/><path transform="translate(648 72) rotate(149.0)" d="M0 0H11.66m-4.66 -3.55L11.66 0l-4.66 3.55"/><path transform="translate(696 72) rotate(153.4)" d="M0 0H13.42m-5.00 -3.80L13.42 0l-5.00 3.80"/><path transform="translate(744 72) rotate(153.4)" d="M0 0H13.42m-5.00 -3.80L13.42 0l-5.00 3.80"/><path transform="translate(24 120) rotate(15.9)" d="M0 0H14.56m-5.00 -3.80L14.56 0l-5.00 3.80"/><path transform="translate(72 120) rotate(12.5)" d="M0 0H18.44m-5.00 -3.80L18.44 0l-5.00 3.80"/><path transform="translate(120 120) rotate(21.8)" d="M0 0H10.77m-4.31 -3.27L10.77 0l-4.31 3.27"/><path transform="translate(168 120) rotate(26.6)" d="M0 0H8.94m-3.58 -2.72L8.94 0l-3.58 2.72"/><path transform="translate(216 120) rotate(90.0)" d="M0 0H4.00m-2.00 -1.52L4.00 0l-2.00 1.52"/><path transform="translate(264 120) rotate(76.0)" d="M0 0H8.25m-3.30 -2.51L8.25 0l-3.30 2.51"/><path transform="translate(312 120) rotate(59.0)" d="M0 0H11.66m-4.66 -3.55L11.66 0l-4.66 3.55"/><path transform="translate(360 120) rotate(53.1)" d="M0 0H20.00m-5.00 -3.80L20.00 0l-5.00 3.80"/><path transform="translate(408 120) rotate(98.1)" d="M0 0H14.14m-5.00 -3.80L14.14 0l-5.00 3.80"/><path transform="translate(456 120) rotate(116.6)" d="M0 0H4.47m-2.00 -1.52L4.47 0l-2.00 1.52"/><path transform="translate(504 120) rotate(135.0)" d="M0 0H5.66m-2.26 -1.72L5.66 0l-2.26 1.72"/><path transform="translate(552 120) rotate(146.3)" d="M0 0H7.21m-2.88 -2.19L7.21 0l-2.88 2.19"/><path transform="translate(600 120) rotate(128.7)" d="M0 0H12.81m-5.00 -3.80L12.81 0l-5.00 3.80"/><path transform="translate(648 120) rotate(149.0)" d="M0 0H11.66m-4.66 -3.55L11.66 0l-4.66 3.55"/><path transform="translate(696 120) rotate(146.3)" d="M0 0H14.42m-5.00 -3.80L14.42 0l-5.00 3.80"/><path transform="translate(744 120) rotate(164.1)" d="M0 0H14.56m-5.00 -3.80L14.56 0l-5.00 3.80"/><path transform="translate(24 168) rotate(8.1)" d="M0 0H14.14m-5.00 -3.80L14.14 0l-5.00 3.80"/><path transform="translate(72 168) rotate(9.5)" d="M0 0H12.17m-4.87 -3.70L12.17 0l-4.87 3.70"/><path transform="translate(120 168) rotate(168.7)" d="M0 0H10.20m-4.08 -3.10L10.20 0l-4.08 3.10"/><path transform="translate(168 168) rotate(14.0)" d="M0 0H8.25m-3.30 -2.51L8.25 0l-3.30 2.51"/><path transform="translate(216 168) rotate(6.3)" d="M0 0H18.11m-5.00 -3.80L18.11 0l-5.00 3.80"/><path transform="translate(264 168) rotate(90.0)" d="M0 0H2.00m-2.00 -1.52L2.00 0l-2.00 1.52"/><path transform="translate(312 168) rotate(26.6)" d="M0 0H4.47m-2.00 -1.52L4.47 0l-2.00 1.52"/><path transform="translate(360 168) rotate(26.6)" d="M0 0H4.47m-2.00 -1.52L4.47 0l-2.00 1.52"/><path transform="translate(408 168) rotate(135.0)" d="M0 0H2.83m-2.00 -1.52L2.83 0l-2.00 1.52"/><path transform="translate(456 168) rotate(135.0)" d="M0 0H2.83m-2.00 -1.52L2.83 0l-2.00 1.52"/><path transform="translate(504 168) rotate(153.4)" d="M0 0H4.47m-2.00 -1.52L4.47 0l-2.00 1.52"/><path transform="translate(552 168) rotate(161.6)" d="M0 0H6.32m-2.53 -1.92L6.32 0l-2.53 1.92"/><path transform="translate(600 168) rotate(166.0)" d="M0 0H8.25m-3.30 -2.51L8.25 0l-3.30 2.51"/><path transform="translate(648 168) rotate(168.7)" d="M0 0H10.20m-4.08 -3.10L10.20 0l-4.08 3.10"/><path transform="translate(696 168) rotate(170.5)" d="M0 0H12.17m-4.87 -3.70L12.17 0l-4.87 3.70"/><path transform="translate(744 168) rotate(171.9)" d="M0 0H14.14m-5.00 -3.80L14.14 0l-5.00 3.80"/><path transform="translate(24 216) rotate(8.1)" d="M0 0H14.14m-5.00 -3.80L14.14 0l-5.00 3.80"/><path transform="translate(72 216) rotate(166.0)" d="M0 0H8.25m-3.30 -2.51L8.25 0l-3.30 2.51"/><path transform="translate(120 216) rotate(11.3)" d="M0 0H10.20m-4.08 -3.10L10.20 0l-4.08 3.10"/><path transform="translate(168 216) rotate(0.0)" d="M0 0H8.00m-3.20 -2.43L8.00 0l-3.20 2.43"/><path transform="translate(216 216) rotate(14.0)" d="M0 0H8.25m-3.30 -2.51L8.25 0l-3.30 2.51"/><path transform="translate(264 216) rotate(18.4)" d="M0 0H6.32m-2.53 -1.92L6.32 0l-2.53 1.92"/><path transform="translate(312 216) rotate(26.6)" d="M0 0H4.47m-2.00 -1.52L4.47 0l-2.00 1.52"/><path transform="translate(360 216) rotate(0.0)" d="M0 0H2.00m-2.00 -1.52L2.00 0l-2.00 1.52"/><circle cx="408" cy="216" r="2" fill="currentColor"/><path transform="translate(456 216) rotate(135.0)" d="M0 0H2.83m-2.00 -1.52L2.83 0l-2.00 1.52"/><path transform="translate(504 216) rotate(180.0)" d="M0 0H4.00m-2.00 -1.52L4.00 0l-2.00 1.52"/><path transform="translate(552 216) rotate(180.0)" d="M0 0H6.00m-2.40 -1.82L6.00 0l-2.40 1.82"/><path transform="translate(600 216) rotate(180.0)" d="M0 0H8.00m-3.20 -2.43L8.00 0l-3.20 2.43"/><path transform="translate(648 216) rotate(180.0)" d="M0 0H10.00m-4.00 -3.04L10.00 0l-4.00 3.04"/><path transform="translate(696 216) rotate(180.0)" d="M0 0H10.00m-4.00 -3.04L10.00 0l-4.00 3.04"/><path transform="translate(744 216) rotate(180.0)" d="M0 0H12.00m-4.80 -3.65L12.00 0l-4.80 3.65"/><path transform="translate(24 264) rotate(0.0)" d="M0 0H14.00m-5.00 -3.80L14.00 0l-5.00 3.80"/><path transform="translate(72 264) rotate(-9.5)" d="M0 0H12.17m-4.87 -3.70L12.17 0l-4.87 3.70"/><path transform="translate(120 264) rotate(-11.3)" d="M0 0H10.20m-4.08 -3.10L10.20 0l-4.08 3.10"/><path transform="translate(168 264) rotate(-14.0)" d="M0 0H8.25m-3.30 -2.51L8.25 0l-3.30 2.51"/><path transform="translate(216 264) rotate(-18.4)" d="M0 0H6.32m-2.53 -1.92L6.32 0l-2.53 1.92"/><path transform="translate(264 264) rotate(-26.6)" d="M0 0H4.47m-2.00 -1.52L4.47 0l-2.00 1.52"/><path transform="translate(312 264) rotate(-26.6)" d="M0 0H4.47m-2.00 -1.52L4.47 0l-2.00 1.52"/><path transform="translate(360 264) rotate(-45.0)" d="M0 0H2.83m-2.00 -1.52L2.83 0l-2.00 1.52"/><path transform="translate(408 264) rotate(-90.0)" d="M0 0H2.00m-2.00 -1.52L2.00 0l-2.00 1.52"/><path transform="translate(456 264) rotate(-135.0)" d="M0 0H2.83m-2.00 -1.52L2.83 0l-2.00 1.52"/><path transform="translate(504 264) rotate(180.0)" d="M0 0H4.00m-2.00 -1.52L4.00 0l-2.00 1.52"/><path transform="translate(552 264) rotate(-161.6)" d="M0 0H6.32m-2.53 -1.92L6.32 0l-2.53 1.92"/><path transform="translate(600 264) rotate(-166.0)" d="M0 0H8.25m-3.30 -2.51L8.25 0l-3.30 2.51"/><path transform="translate(648 264) rotate(-166.0)" d="M0 0H8.25m-3.30 -2.51L8.25 0l-3.30 2.51"/><path transform="translate(696 264) rotate(-168.7)" d="M0 0H10.20m-4.08 -3.10L10.20 0l-4.08 3.10"/><path transform="translate(744 264) rotate(-170.5)" d="M0 0H12.17m-4.87 -3.70L12.17 0l-4.87 3.70"/><path transform="translate(24 312) rotate(-15.9)" d="M0 0H14.56m-5.00 -3.80L14.56 0l-5.00 3.80"/><path transform="translate(72 312) rotate(-9.5)" d="M0 0H12.17m-4.87 -3.70L12.17 0l-4.87 3.70"/><path transform="translate(120 312) rotate(-11.3)" d="M0 0H10.20m-4.08 -3.10L10.20 0l-4.08 3.10"/><path transform="translate(168 312) rotate(-14.0)" d="M0 0H8.25m-3.30 -2.51L8.25 0l-3.30 2.51"/><path transform="translate(216 312) rotate(-33.7)" d="M0 0H7.21m-2.88 -2.19L7.21 0l-2.88 2.19"/><path transform="translate(264 312) rotate(-26.6)" d="M0 0H4.47m-2.00 -1.52L4.47 0l-2.00 1.52"/><path transform="translate(312 312) rotate(-45.0)" d="M0 0H2.83m-2.00 -1.52L2.83 0l-2.00 1.52"/><path transform="translate(360 312) rotate(-45.0)" d="M0 0H2.83m-2.00 -1.52L2.83 0l-2.00 1.52"/><path transform="translate(408 312) rotate(-90.0)" d="M0 0H2.00m-2.00 -1.52L2.00 0l-2.00 1.52"/><path transform="translate(456 312) rotate(-135.0)" d="M0 0H2.83m-2.00 -1.52L2.83 0l-2.00 1.52"/><path transform="translate(504 312) rotate(-153.4)" d="M0 0H4.47m-2.00 -1.52L4.47 0l-2.00 1.52"/><path transform="translate(552 312) rotate(-161.6)" d="M0 0H6.32m-2.53 -1.92L6.32 0l-2.53 1.92"/><path transform="translate(600 312) rotate(-166.0)" d="M0 0H8.25m-3.30 -2.51L8.25 0l-3.30 2.51"/><path transform="translate(648 312) rotate(-168.7)" d="M0 0H10.20m-4.08 -3.10L10.20 0l-4.08 3.10"/><path transform="translate(696 312) rotate(-158.2)" d="M0 0H10.77m-4.31 -3.27L10.77 0l-4.31 3.27"/><path transform="translate(744 312) rotate(-170.5)" d="M0 0H12.17m-4.87 -3.70L12.17 0l-4.87 3.70"/><path transform="translate(24 360) rotate(-15.9)" d="M0 0H14.56m-5.00 -3.80L14.56 0l-5.00 3.80"/><path transform="translate(72 360) rotate(-18.4)" d="M0 0H12.65m-5.00 -3.80L12.65 0l-5.00 3.80"/><path transform="translate(120 360) rotate(-31.0)" d="M0 0H11.66m-4.66 -3.55L11.66 0l-4.66 3.55"/><path transform="translate(168 360) rotate(-21.8)" d="M0 0H10.77m-4.31 -3.27L10.77 0l-4.31 3.27"/><path transform="translate(216 360) rotate(-33.7)" d="M0 0H7.21m-2.88 -2.19L7.21 0l-2.88 2.19"/><path transform="translate(264 360) rotate(-33.7)" d="M0 0H7.21m-2.88 -2.19L7.21 0l-2.88 2.19"/><path transform="translate(312 360) rotate(-45.0)" d="M0 0H5.66m-2.26 -1.72L5.66 0l-2.26 1.72"/><path transform="translate(360 360) rotate(-63.4)" d="M0 0H4.47m-2.00 -1.52L4.47 0l-2.00 1.52"/><path transform="translate(408 360) rotate(-90.0)" d="M0 0H4.00m-2.00 -1.52L4.00 0l-2.00 1.52"/><path transform="translate(456 360) rotate(-116.6)" d="M0 0H4.47m-2.00 -1.52L4.47 0l-2.00 1.52"/><path transform="translate(504 360) rotate(-146.3)" d="M0 0H7.21m-2.88 -2.19L7.21 0l-2.88 2.19"/><path transform="translate(552 360) rotate(-146.3)" d="M0 0H7.21m-2.88 -2.19L7.21 0l-2.88 2.19"/><path transform="translate(600 360) rotate(-153.4)" d="M0 0H8.94m-3.58 -2.72L8.94 0l-3.58 2.72"/><path transform="translate(648 360) rotate(-158.2)" d="M0 0H10.77m-4.31 -3.27L10.77 0l-4.31 3.27"/><path transform="translate(696 360) rotate(-158.2)" d="M0 0H10.77m-4.31 -3.27L10.77 0l-4.31 3.27"/><path transform="translate(744 360) rotate(-164.1)" d="M0 0H14.56m-5.00 -3.80L14.56 0l-5.00 3.80"/><path transform="translate(24 408) rotate(-23.2)" d="M0 0H15.23m-5.00 -3.80L15.23 0l-5.00 3.80"/><path transform="translate(72 408) rotate(-26.6)" d="M0 0H13.42m-5.00 -3.80L13.42 0l-5.00 3.80"/><path transform="translate(120 408) rotate(-31.0)" d="M0 0H11.66m-4.66 -3.55L11.66 0l-4.66 3.55"/><path transform="translate(168 408) rotate(-36.9)" d="M0 0H10.00m-4.00 -3.04L10.00 0l-4.00 3.04"/><path transform="translate(216 408) rotate(-45.0)" d="M0 0H8.49m-3.39 -2.58L8.49 0l-3.39 2.58"/><path transform="translate(264 408) rotate(-56.3)" d="M0 0H7.21m-2.88 -2.19L7.21 0l-2.88 2.19"/><path transform="translate(312 408) rotate(-56.3)" d="M0 0H7.21m-2.88 -2.19L7.21 0l-2.88 2.19"/><path transform="translate(360 408) rotate(-71.6)" d="M0 0H6.32m-2.53 -1.92L6.32 0l-2.53 1.92"/><path transform="translate(408 408) rotate(-90.0)" d="M0 0H6.00m-2.40 -1.82L6.00 0l-2.40 1.82"/><path transform="translate(456 408) rotate(-108.4)" d="M0 0H6.32m-2.53 -1.92L6.32 0l-2.53 1.92"/><path transform="translate(504 408) rotate(-123.7)" d="M0 0H7.21m-2.88 -2.19L7.21 0l-2.88 2.19"/><path transform="translate(552 408) rotate(-135.0)" d="M0 0H8.49m-3.39 -2.58L8.49 0l-3.39 2.58"/><path transform="translate(600 408) rotate(-135.0)" d="M0 0H8.49m-3.39 -2.58L8.49 0l-3.39 2.58"/><path transform="translate(648 408) rotate(-149.0)" d="M0 0H11.66m-4.66 -3.55L11.66 0l-4.66 3.55"/><path transform="translate(696 408) rotate(-149.0)" d="M0 0H11.66m-4.66 -3.55L11.66 0l-4.66 3.55"/><path transform="translate(744 408) rotate(-146.3)" d="M0 0H14.42m-5.00 -3.80L14.42 0l-5.00 3.80"/></g>
+          </svg>
+          <div class="split" aria-hidden="true"><span>Différence</span><span>Résidu</span><i></i></div>
+          <input type="range" min="0" max="100" value="50" aria-label="Proportion de la différence à gauche, face au résidu à droite" hidden>
+        </div>
+        <span class="visually-hidden" role="status">À gauche, la différence fait ressortir les contours de la salle. À droite, après compensation, la majeure partie de ces contours disparaît.</span>
+        <figcaption>Source — Concert de Noël, images 270 et 271.</figcaption>
       </figure>
 
-      <p>Reste un problème assez amusant. Quand le chef lève le bras, on découvre un bout du musicien qui était derrière. On aura beau déplacer le bras dans tous les sens, on aura du mal à en déduire la couleur du pull du musicien.</p>
+      <p>Ici, les vecteurs sont estimés à partir des deux images. Pour chaque bloc de 48 × 48 pixels, on cherche dans l’image précédente la zone qui minimise la somme des écarts absolus de luminosité. Les flèches indiquent ce déplacement, agrandi deux fois.</p>
 
-      <p>On calcule donc, pour chaque échantillon du bloc, la différence entre la valeur qu’on voulait encoder et celle qu’on a prédite. C’est le <em>résidu</em>. Si ma prédiction vaut 120 et que je voulais 123, il me reste à coder +3.</p>
+      <h2 id="neon">Traiter plusieurs pixels par instruction</h2>
+      <p id="stage">En l’absence de circuit dédié au décodage du format vidéo, le processeur doit effectuer ces calculs en temps réel. C’est dans ce cadre que j’ai travaillé chez Videolabs à l’été 2026 sur <strong>dav2d</strong>, le décodeur logiciel libre développé par VideoLAN pour AV2, le successeur d’AV1.</p>
+      <p>J’ai réécrit en assembleur Arm plusieurs fonctions initialement écrites en C. Beaucoup suivent le même schéma. On charge un bloc de pixels, on applique un même calcul à chaque valeur, puis on écrit le résultat en mémoire. Il s’agit souvent d’une multiplication suivie de l’ajout d’un biais. Ces calculs sont parallélisables puisque le résultat d’un pixel ne dépend pas de celui du suivant.</p>
+      <p>Les données chargées depuis la mémoire sont placées dans des <strong>registres</strong>, de petites zones de stockage internes au processeur. Pour additionner une prédiction et un résidu, on peut traiter un pixel à la fois avec une addition scalaire. Une instruction <strong>SIMD</strong> (<span lang="en">Single Instruction, Multiple Data</span>) permet d’appliquer la même opération à plusieurs couples de valeurs en parallèle.</p>
+      <p>Avec NEON, l’extension SIMD d’Arm, on peut par exemple interpréter les 128 bits d’un registre comme 16 entiers de 8 bits, 8 de 16 bits, 4 de 32 bits ou 2 de 64 bits. Dans l’instruction ci-dessous, le suffixe <code>.8h</code> indique qu’on manipule huit entiers de 16 bits.</p>
 
-      <p>À ce stade, j’ai toujours autant de différences à transmettre que j’avais de valeurs au départ, avec en prime les informations nécessaires pour refaire la prédiction. Où est-ce que j’ai gagné de la place ?</p>
+      <figure class="viz neon">
+        <div class="viz-title">Reconstruction de huit pixels</div>
+        <div class="operation"><code>add&nbsp; v2.8h, v0.8h, v1.8h</code></div>
+        <div class="lane phase-1"><span>Prédiction <code>v0</code></span><span>91</span><span>94</span><span>105</span><span>114</span><span>126</span><span>133</span><span>137</span><span>142</span></div><div class="lane phase-2"><span>Résidu <code>v1</code></span><span>2</span><span>0</span><span>−3</span><span>1</span><span>−2</span><span>4</span><span>0</span><span>−1</span></div><div class="lane phase-0"><span>Résultat <code>v2</code></span><span>93</span><span>94</span><span>102</span><span>115</span><span>124</span><span>137</span><span>137</span><span>141</span></div>
+        <figcaption>Une colonne correspond à un pixel. Dans la troisième, 105 + (−3) donne 102. Les sept autres additions sont réalisées par la même instruction.</figcaption>
+      </figure>
 
-      <p>Supposons que tout mon bloc soit trop sombre de trois unités. Il me suffirait de vous dire une fois « ajoutez trois partout ». C’est ce que permet de généraliser une transformation du résidu. Elle le décompose en une composante constante et des motifs de variations plus ou moins rapides. Dans mon exemple, seul le coefficient associé à la partie constante est utile.</p>
+      <p>La difficulté est de choisir la taille des éléments à chaque étape. Un pixel codé sur 10 bits tient dans 16 bits. Multiplié par 256, il peut atteindre 261 888. En passant de 16 à 32 bits pour stocker le produit, on passe de huit à quatre résultats par registre.</p>
+      <p>Un compilateur comme GCC sait vectoriser une boucle. Il ne connaît cependant pas toujours la plage réelle des valeurs manipulées. Pour le compilateur, un entier non signé de 16 bits peut valoir 65 535. Dans le cas précédent, je sais qu’il ne dépasse pas 1 023. Je peux donc lire ces mêmes bits comme un entier signé et utiliser directement une multiplication de deux entiers de 16 bits qui produit un résultat sur 32 bits. La disposition des pixels en mémoire détermine aussi le nombre de valeurs que je peux charger en une seule instruction.</p>
 
-      <p>En pratique, beaucoup de coefficients sont petits. En les divisant par un pas puis en les arrondissant, on en ramène une bonne partie à zéro. Cette étape, la <em>quantification</em>, explique aussi pourquoi on ne retrouve pas tout à fait la vidéo d’origine. Il reste à coder efficacement les quelques coefficients non nuls, leurs positions et les choix de prédiction. Le codage entropique permet alors de consacrer en moyenne moins de bits aux symboles les plus probables.</p>
+      <h2 id="cpu">Le pipeline d’un processeur</h2>
+      <p>Pour effectuer une addition, le processeur doit d’abord lire et décoder l’instruction, puis récupérer ses opérandes, effectuer le calcul et écrire le résultat dans un registre. Si l’on attend la fin de chacune de ces étapes pour commencer l’instruction suivante, une grande partie du circuit reste inutilisée.</p>
+      <p>Le <strong>pipeline</strong> consiste à répartir ce travail entre plusieurs étages. Pendant que l’un exécute une addition, le précédent décode l’instruction suivante. Dans le modèle à cinq étages ci-dessous, seules les instructions de chargement et de stockage utilisent l’étage MEM pour accéder aux données.</p>
 
-      <p>J’ai regardé ce que ça donnait sur <a href="#concert">la vidéo du concert</a>. La première image occupe 56 865 octets, la deuxième 12 918 et la troisième 4 664. Les trois font pourtant exactement la même taille à l’écran.</p>
+      <figure class="viz pipeline">
+        <div class="viz-title">Trois instructions indépendantes</div>
+        <div class="keyline"><span class="phase-0"><b>IF</b> Lecture</span><span class="phase-1"><b>ID</b> Décodage</span><span class="phase-2"><b>EX</b> Calcul</span><span class="phase-3"><b>MEM</b> Mémoire</span><span class="phase-4"><b>WB</b> Écriture</span></div><div class="cycle-numbers" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span><span>11</span><span>12</span><span>13</span><span>14</span><span>15</span></div><div class="track-title">Sans pipeline<span>15 cycles</span></div><div class="track" aria-hidden="true"><span class="phase-0" style="grid-area:1/1">IF</span><span class="phase-1" style="grid-area:1/2">ID</span><span class="phase-2" style="grid-area:1/3">EX</span><span class="phase-3" style="grid-area:1/4">MEM</span><span class="phase-4" style="grid-area:1/5">WB</span><span class="phase-0" style="grid-area:2/6">IF</span><span class="phase-1" style="grid-area:2/7">ID</span><span class="phase-2" style="grid-area:2/8">EX</span><span class="phase-3" style="grid-area:2/9">MEM</span><span class="phase-4" style="grid-area:2/10">WB</span><span class="phase-0" style="grid-area:3/11">IF</span><span class="phase-1" style="grid-area:3/12">ID</span><span class="phase-2" style="grid-area:3/13">EX</span><span class="phase-3" style="grid-area:3/14">MEM</span><span class="phase-4" style="grid-area:3/15">WB</span></div><div class="track-title">Avec pipeline<span>7 cycles</span></div><div class="track" aria-hidden="true"><span class="phase-0" style="grid-area:1/1">IF</span><span class="phase-1" style="grid-area:1/2">ID</span><span class="phase-2" style="grid-area:1/3">EX</span><span class="phase-3" style="grid-area:1/4">MEM</span><span class="phase-4" style="grid-area:1/5">WB</span><span class="phase-0" style="grid-area:2/2">IF</span><span class="phase-1" style="grid-area:2/3">ID</span><span class="phase-2" style="grid-area:2/4">EX</span><span class="phase-3" style="grid-area:2/5">MEM</span><span class="phase-4" style="grid-area:2/6">WB</span><span class="phase-0" style="grid-area:3/3">IF</span><span class="phase-1" style="grid-area:3/4">ID</span><span class="phase-2" style="grid-area:3/5">EX</span><span class="phase-3" style="grid-area:3/6">MEM</span><span class="phase-4" style="grid-area:3/7">WB</span></div>
+        <figcaption>Chaque ligne représente une instruction et chaque colonne un cycle d’horloge.</figcaption>
+      </figure>
 
-      <p>Et si vous déplacez le curseur directement à la dixième seconde, faut-il repartir du début pour retrouver le sapin ? Les grands pics orange de l’histogramme sous la vidéo correspondent aux 21 images qui se décodent sans avoir besoin des précédentes, soit environ une par seconde. Le lecteur peut repartir de l’une d’elles et ne décoder que ce qui lui manque pour arriver à l’instant demandé.</p>
+      <p>La première instruction prend toujours cinq cycles. C’est sa <strong>latence</strong>. En revanche, une fois le pipeline rempli, on termine ici une instruction par cycle. C’est le <strong>débit</strong>. Cette distinction est essentielle pour optimiser une boucle. Même si une multiplication prend plusieurs cycles, le processeur peut parfois en commencer une nouvelle à chaque cycle.</p>
 
-      <h2>Et dans l’autre sens ?</h2>
+      <h3>Les aléas du pipeline</h3>
+      <p>Si une addition utilise le résultat d’une multiplication encore en cours, elle doit attendre. On parle d’<strong>aléa de données</strong>. Le processeur peut transmettre le résultat dès la sortie de l’unité de calcul à l’instruction suivante, avant même son écriture dans le registre. C’est le <em lang="en">forwarding</em>. Si la donnée arrive trop tard, l’étage se bloque (<em lang="en">stall</em>) et un emplacement vide, ou bulle, se propage dans le pipeline.</p>
+      <p>Deux instructions qui sollicitent simultanément une même ressource indisponible provoquent un <strong>aléa structurel</strong>. Un branchement introduit un <strong>aléa de contrôle</strong>. Tant que sa condition n’est pas évaluée, le processeur doit anticiper la suite des instructions à charger. Une mauvaise prédiction l’oblige à abandonner le travail effectué sur le mauvais chemin.</p>
 
-      <p>Si vous décompressez une archive ZIP avant de vous en servir, vous pouvez vous permettre d’attendre la fin de l’opération. Imaginez maintenant qu’il faille faire la même chose avant de lancer un film de deux heures. À 30 images par seconde en 4K, il faudrait trouver de la place pour un peu plus de 5 To d’images en RVB.</p>
+      <h2 id="ordonner">Ordonner les instructions</h2>
+      <p>Un des premiers conseils qu’on m’a donnés en stage était de commencer par les accès mémoire. Une addition entière simple est généralement très rapide, certaines opérations SIMD prennent quelques cycles et un chargement peut en prendre beaucoup plus. Tout dépend notamment de la présence des données dans le <strong>cache</strong>, une mémoire rapide située entre les unités de calcul et la mémoire principale.</p>
+      <p>Prenons deux vecteurs A et B auxquels on souhaite ajouter une correction déjà en registre. On suppose que le processeur lance une instruction par cycle et que la donnée chargée au cycle 1 est utilisable au cycle 5.</p>
 
-      <p>Le lecteur peut en fait commencer dès qu’il a reçu de quoi décoder les premières images. Pendant que vous en regardez une, le décodeur en reconstruit d’autres. Pour chaque bloc prédit, il reproduit la prédiction à partir des indications de l’encodeur. En parallèle, il remet les coefficients à l’échelle et applique la transformation inverse pour retrouver le résidu, qu’il ajoute à la prédiction. Il conserve notamment les images dont il aura encore besoin comme références.</p>
+      <figure class="viz schedule">
+        <div class="viz-title">Masquer la latence des chargements</div>
+        <div class="keyline"><span class="phase-1"><b>L</b> Charger</span><span class="phase-0"><b>+</b> Additionner</span><span class="phase-3"><b>adr</b> Adresse</span><span class="phase-4"><b>cpt</b> Compteur</span></div><div class="cycle-numbers" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span><span>11</span><span>12</span></div><div class="track-title">Un vecteur après l’autre<span>12 cycles</span></div><div class="track" aria-hidden="true"><span class="phase-1">Lᴀ</span><span class="wait"></span><span class="wait"></span><span class="wait"></span><span class="phase-0">+ᴀ</span><span class="phase-1">Lʙ</span><span class="wait"></span><span class="wait"></span><span class="wait"></span><span class="phase-0">+ʙ</span><span class="phase-3">adr</span><span class="phase-4">cpt</span></div><div class="track-title">Instructions intercalées<span>6 cycles</span></div><div class="track" aria-hidden="true"><span class="phase-1">Lᴀ</span><span class="phase-1">Lʙ</span><span class="phase-3">adr</span><span class="phase-4">cpt</span><span class="phase-0">+ᴀ</span><span class="phase-0">+ʙ</span></div>
+        <figcaption>On suit ici le cycle de lancement des six instructions. Les cases hachurées indiquent les cycles d’attente.</figcaption>
+      </figure>
 
-      <p>Il y a un détail que j’aime bien dans cette histoire. Comme on a perdu de l’information à la quantification, si l’encodeur utilisait pour sa prochaine prédiction la belle image d’origine, il partirait d’une image que le décodeur n’a jamais vue. L’encodeur doit donc lui aussi reconstruire les images qui lui serviront de référence.</p>
+      <p>Dans le premier cas, on perd trois cycles avant chaque addition. Dans le second, on charge B dès le deuxième cycle. On avance ensuite le pointeur et on décrémente le compteur de boucle. Ces deux opérations scalaires ne dépendent d’aucune des données chargées. Lorsque l’on arrive à l’addition sur A, sa valeur est disponible. La dernière instruction est lancée au sixième cycle au lieu du douzième.</p>
 
-      <p>Pour que la vidéo démarre vite, il faut pouvoir décoder le début sans attendre la fin du téléchargement. Pour qu’elle continue à se lire, il faut ensuite tenir la cadence. Ici, ça revient à sortir en moyenne une image toutes les <strong>33 millisecondes</strong>. C’est à cette deuxième partie du problème que j’ai consacré mon été.</p>
+      <h3>Dérouler une boucle</h3>
+      <p>Pour trouver suffisamment d’instructions indépendantes à intercaler, on peut regrouper plusieurs itérations dans un même tour de boucle. Ce <strong>déroulage</strong> permet de commencer à traiter la ligne suivante pendant que les calculs sur la première se terminent. Il réduit également le nombre de branchements.</p>
+      <p>En contrepartie, il faut conserver davantage de résultats intermédiaires. Sur Arm en mode 64 bits (AArch64), on dispose de 32 registres vectoriels de 128 bits pour NEON. Si on les utilise tous, il peut devenir nécessaire de sauvegarder temporairement certaines valeurs en mémoire, puis de les recharger. On réintroduit alors les accès mémoire que l’on cherchait à éviter.</p>
 
-      <h2 id="stage">Mon stage chez Videolabs</h2>
+      <h3>Une même boucle sur deux processeurs Arm</h3>
+      <p>Un processeur <strong>superscalaire</strong> peut lancer plusieurs instructions au cours d’un même cycle si les unités nécessaires sont disponibles. Reste à déterminer lesquelles peuvent s’exécuter ensemble.</p>
+      <p>Sur le Cortex-A53 du Raspberry Pi 3, les instructions sont lancées dans l’ordre du programme (<em lang="en">in order</em>). Une instruction en attente peut donc bloquer les suivantes, même si elles sont indépendantes. Sur le Cortex-A72 du Raspberry Pi 4, le processeur peut aller chercher plus loin des instructions prêtes à être exécutées (<em lang="en">out of order</em>). Il valide ensuite leurs résultats dans l’ordre du programme.</p>
+      <p>Il peut aussi associer plusieurs registres physiques à des utilisations successives d’un même nom de registre. Si je réutilise <code>v0</code> pour charger la ligne suivante, il peut conserver l’ancienne valeur pour le calcul en cours. Ce <strong>renommage</strong> supprime les dépendances liées au choix du nom. Une addition qui a réellement besoin du résultat d’une multiplication devra toujours l’attendre.</p>
 
-      <p>Petite précision au passage. Si vous téléchargez la vidéo, vous récupérez un fichier MP4. C’est le conteneur qui réunit, entre autres, la piste audio et la piste vidéo. Cette dernière est encodée en <a href="https://www.itu.int/rec/T-REC-H.264">H.264</a>. Vous n’avez donc pas eu besoin d’une seule ligne de mon code pour la regarder.</p>
-
-      <p>De mi-juin à fin août 2026, j’ai fait mon stage de troisième année chez <a href="https://videolabs.io/">Videolabs</a>. Si le nom ne vous dit rien, vous connaissez probablement mieux le cône de chantier de VLC. C’est au sein de la communauté VideoLAN, qui développe ce lecteur, que j’ai contribué à <a href="https://code.videolan.org/videolan/dav2d">dav2d</a>, un décodeur logiciel libre pour AV2, le successeur d’AV1.</p>
-
-      <p>À quelques jours près, je suis arrivé en même temps que la version définitive de la spécification d’AV2. Sa <a href="https://av2.aomedia.org/">version 1.0</a> est datée du 28 mai 2026 et l’Alliance for Open Media en a <a href="https://aomedia.org/press%20releases/Alliance-for-Open-Media-Releases-AV2-Codec/">annoncé la sortie le 9 juin</a>. Entre les deux, le <a href="https://mailman.videolan.org/pipermail/www-doc/2026-June/008783.html">31 mai</a>, VideoLAN annonçait déjà une première version de dav2d. Les développeurs avaient commencé à travailler à partir des versions provisoires du texte.</p>
-
-      <p>La spécification décrit ce que signifient les bits du flux et comment reconstruire les images. Pour un même bloc, deux encodeurs peuvent passer des temps très différents à chercher une bonne prédiction et faire des choix différents. En revanche, une fois le flux fixé, mon décodeur et le vôtre doivent retrouver exactement les mêmes valeurs.</p>
-
-      <p>Sur un téléphone récent, il y a de bonnes chances qu’un circuit spécialisé s’occupe déjà de décoder vos vidéos H.264. Le problème, quand on sort un nouveau format, c’est qu’on peut assez facilement mettre à jour VLC, beaucoup moins facilement rajouter un morceau de silicium dans tous les téléphones déjà vendus. D’où l’intérêt d’avoir très tôt un décodeur qui tourne sur leur processeur généraliste.</p>
-
-      <p>Dans dav2d, on dispose pour cela d’une implémentation en C. On repère ensuite les fonctions qui coûtent cher et on en écrit des versions spécialisées selon les instructions disponibles sur le processeur, entre autres sur x86, Arm et RISC-V. Mon travail consistait à reprendre certaines de ces fonctions, une par une, et à les réécrire en assembleur pour les processeurs Arm en mode 64 bits (AArch64). J’utilisais pour ça leur extension vectorielle NEON.</p>
-
-      <h2>Pourquoi écrire encore de l’assembleur à la main ?</h2>
-
-      <p>Nous sommes en 2026 après Jésus-Christ. Tout l’assembleur est généré par des compilateurs. Tout ? Non ! Un village peuplé d’irréductibles développeurs de chez Arm, de VideoLAN et de quelques entreprises du multimédia résiste encore et toujours à l’envahisseur.</p>
-
-      <p>Pour comprendre ce qu’on peut bien y gagner, autant prendre la <a href="https://code.videolan.org/videolan/dav2d/-/merge_requests/744">première fonction sur laquelle j’ai travaillé</a>, <code>morph</code>. Revenons à notre bloc trop sombre. Avant de coder une correction pour chacun de ses pixels, on peut déjà améliorer la prédiction en ajustant le contraste et la luminosité de tout le bloc. Dans dav2d, le calcul que j’avais à faire tenait sur une ligne de C.</p>
-
-      <pre class="formula"><code>dst[x] = iclip_pixel((alpha * dst[x] + beta) &gt;&gt; 8);</code></pre>
-
-      <p>On multiplie chaque valeur par <code>alpha</code>, on ajoute <code>beta</code> et on décale le résultat de huit bits vers la droite, ce qui revient à diviser par 256 en arrondissant vers le bas. Enfin, <code>iclip_pixel</code> ramène le résultat dans l’intervalle autorisé. Avec <code>alpha = 256</code> et <code>beta = 768</code>, on retrouve exactement notre « ajoutez trois partout », à ceci près qu’on s’arrête au blanc si on le dépasse.</p>
-
-      <p>Ce qui est assez pratique, c’est que pour calculer la deuxième valeur de la ligne, je n’ai absolument pas besoin de connaître le résultat de la première. Je vais lui appliquer rigoureusement les mêmes opérations. C’est exactement ce que permet le <em>SIMD</em>, pour <span lang="en">Single Instruction, Multiple Data</span>.</p>
-
-      <p>Un registre est une petite zone de stockage dans le processeur, directement accessible aux instructions de calcul. Avec <a href="https://developer.arm.com/-/media/Arm%20Developer%20Community/PDF/Neon%20Programmers%20Guide/102159_0104_01_CodingForNeon.pdf?revision=a3235e10-ded9-4ac8-a415-badcafdd56a6">NEON</a>, je peux interpréter les 128 bits d’un même registre comme seize entiers de 8 bits, huit de 16, quatre de 32 ou deux de 64. Je peux alors demander, en une instruction, d’additionner les huit valeurs d’un registre aux huit valeurs correspondantes d’un autre. Une instruction peut tout de même prendre plusieurs cycles avant de produire son résultat.</p>
-
-      <p>Quand j’ai repris <code>morph</code>, une version NEON existait déjà pour les échantillons de 8 bits. Mon travail consistait à l’adapter au cas où ils sont stockés sur 16 bits. J’aurais bien aimé qu’il suffise de remplacer tous les 8 par des 16.</p>
-
-      <p>Prenons une vidéo sur 10 bits. La valeur maximale est 1 023. Même quand je ne veux rien changer à mon image, donc avec <code>alpha = 256</code> et <code>beta = 0</code>, le produit intermédiaire vaut déjà 261 888 pour un pixel blanc. Il ne tient plus sur 16 bits. Pour traiter mes huit valeurs, je vais donc avoir besoin, en plein milieu du calcul, de deux registres de quatre valeurs sur 32 bits. Puis il va falloir réussir à les remettre dans un seul.</p>
-
-      <div id="neon"></div>
-
-      <p>Et si je laissais GCC se débrouiller ? J’ai recompilé la fonction C pour le Cortex-A72 de mon Raspberry Pi. GCC a bien vectorisé la boucle. Voilà ce qu’il produit, à côté de la boucle que j’ai écrite pendant mon stage.</p>
-
-      <figure id="boucles">
-        <div class="asm">
-          <div>
-            <span class="label">GCC 15.2 · 8 valeurs sur une ligne</span>
-            <pre aria-label="Boucle vectorisée par GCC"><code>.L170:
+      <h2 id="boucles">Du C vectorisé à l’assembleur écrit à la main</h2>
+      <p>Dans cet extrait de dav2d, on multiplie chaque pixel par un coefficient, on ajoute un biais, puis on décale le résultat de huit bits vers la droite avant de le ramener dans l’intervalle autorisé. Les deux versions utilisent NEON. À chaque tour de boucle, GCC traite huit pixels d’une ligne. Ma version en traite huit sur chacune de deux lignes consécutives.</p>
+      <figure class="viz comparison">
+        <div class="asm"><div class="program"><div class="track-title">GCC 15.2<span>8 pixels · 1 ligne</span></div><div class="fragment phase-1"><span class="note">Charger 8 valeurs et les élargir à 32 bits</span><pre><code><b>.L170:</b>
 <b>ldr</b>      q31, [x2]
 <b>zip1</b>     v30.8h, v31.8h, v25.8h
-<b>zip2</b>     v29.8h, v31.8h, v25.8h
-<b>mov</b>      v31.16b, v26.16b
+<b>zip2</b>     v29.8h, v31.8h, v25.8h</code></pre></div><div class="fragment phase-0"><span class="note">Multiplier et ajouter le biais</span><pre><code><b>mov</b>      v31.16b, v26.16b
 <b>mla</b>      v31.4s, v30.4s, v28.s[0]
 <b>mov</b>      v30.16b, v26.16b
-<b>mla</b>      v30.4s, v29.4s, v28.s[0]
-<b>sshr</b>     v31.4s, v31.4s, 8
+<b>mla</b>      v30.4s, v29.4s, v28.s[0]</code></pre></div><div class="fragment phase-2"><span class="note">Décaler, borner et revenir à 16 bits</span><pre><code><b>sshr</b>     v31.4s, v31.4s, 8
 <b>sshr</b>     v30.4s, v30.4s, 8
 <b>cmge</b>     v29.4s, v31.4s, #0
 <b>smin</b>     v31.4s, v31.4s, v27.4s
@@ -158,242 +135,36 @@
 <b>smin</b>     v30.4s, v30.4s, v27.4s
 <b>uzp1</b>     v29.8h, v29.8h, v24.8h
 <b>uzp1</b>     v31.8h, v31.8h, v30.8h
-<b>and</b>      v31.16b, v29.16b, v31.16b
-<b>str</b>      q31, [x2], 16
+<b>and</b>      v31.16b, v29.16b, v31.16b</code></pre></div><div class="fragment phase-3"><span class="note">Écrire 8 pixels et tester la fin de ligne</span><pre><code><b>str</b>      q31, [x2], 16
 <b>cmp</b>      x7, x2
-<b>bne</b>      .L170</code></pre>
-          </div>
-          <div>
-            <span class="label">À la main · 2 lignes de 8 valeurs</span>
-            <pre aria-label="Boucle NEON écrite à la main"><code>2:
+<b>bne</b>      .L170</code></pre></div></div><div class="program"><div class="track-title">Assembleur manuel<span>16 pixels · 2 lignes</span></div><div class="fragment phase-1"><span class="note">Charger 2 lignes et dupliquer le biais</span><pre><code><b>2:</b>
 <b>ldr</b>      q0, [x8]
 <b>ldr</b>      q1, [x9]
 <b>mov</b>      v4.16b, v3.16b
 <b>mov</b>      v5.16b, v3.16b
 <b>mov</b>      v6.16b, v3.16b
-<b>mov</b>      v7.16b, v3.16b
-<b>smlal</b>    v4.4s, v0.4h, v2.4h
+<b>mov</b>      v7.16b, v3.16b</code></pre></div><div class="fragment phase-0"><span class="note">Multiplier en élargissant et accumuler</span><pre><code><b>smlal</b>    v4.4s, v0.4h, v2.4h
 <b>smlal2</b>   v5.4s, v0.8h, v2.8h
 <b>smlal</b>    v6.4s, v1.4h, v2.4h
 <b>smlal2</b>   v7.4s, v1.8h, v2.8h
-<b>sub</b>      w7, w7, #8
-<b>sqshrun</b>  v4.4h, v4.4s, #8
+<b>sub</b>      w7, w7, #8</code></pre></div><div class="fragment phase-2"><span class="note">Décaler et réduire avec saturation</span><pre><code><b>sqshrun</b>  v4.4h, v4.4s, #8
 <b>sqshrun2</b> v4.8h, v5.4s, #8
 <b>sqshrun</b>  v6.4h, v6.4s, #8
 <b>sqshrun2</b> v6.8h, v7.4s, #8
 <b>umin</b>     v4.8h, v4.8h, v31.8h
-<b>umin</b>     v6.8h, v6.8h, v31.8h
-<b>str</b>      q4, [x8], #16
+<b>umin</b>     v6.8h, v6.8h, v31.8h</code></pre></div><div class="fragment phase-3"><span class="note">Écrire 16 pixels et tester le compteur</span><pre><code><b>str</b>      q4, [x8], #16
 <b>str</b>      q6, [x9], #16
-<b>cbnz</b>     w7, 2b</code></pre>
-          </div>
-        </div>
-        <figcaption>Un tour de boucle de <code>morph_c</code> et de <code>morph_16bpc_neon</code> sur un bloc de 32 pixels de large. Compilation AArch64 avec <code>-O3 -mcpu=cortex-a72 -ftree-vectorize -DNDEBUG -DBITDEPTH=16</code>. Initialisations et cas particuliers omis. <a href="dav2d/LICENSE.txt">Crédits et licences des extraits</a>.</figcaption>
+<b>cbnz</b>     w7, 2b</code></pre></div></div></div>
+        <figcaption>Extraits de <code>morph</code> pour des pixels stockés sur 16 bits. GCC 15.2, <code>-O3 -mcpu=cortex-a72 -ftree-vectorize</code>. <a href="dav2d/LICENSE.txt">Licence du code</a></figcaption>
       </figure>
 
-      <p>Si vous ne lisez pas l’assembleur Arm couramment, je vous invite à compter les <code>ldr</code> et les <code>str</code>, qui font les allers-retours entre la mémoire et les registres. GCC charge un registre de 128 bits et en écrit un. Ma boucle en charge deux et en écrit deux. En 20 instructions contre 19, elle traite donc deux fois plus de valeurs. Reste à savoir combien de temps prend chacune de ces boucles.</p>
-
-      <p>Une partie de la différence vient d’une information que j’ai et qui n’apparaît pas dans le type C. Un entier non signé de 16 bits peut aller jusqu’à 65 535. À la lecture du tableau, GCC doit donc envisager que le bit de poids fort soit à 1. Moi, je sais que les valeurs de mes pixels tiennent sur 10 ou 12 bits et que mon multiplicateur tient lui aussi sur 16 bits signés. Je peux les interpréter comme des entiers signés de 16 bits sans risquer de transformer un pixel blanc en valeur négative.</p>
-
-      <p>Ça me permet d’utiliser <code>smlal</code> et <code>smlal2</code> pour multiplier directement les deux moitiés du vecteur et ajouter les produits à des accumulateurs de 32 bits qui contiennent déjà <code>beta</code>. Dans le code généré par GCC, les deux <code>zip</code> intercalent d’abord des zéros entre les valeurs pour les élargir. À la fin de ma boucle, <code>sqshrun</code> réalise à la fois le décalage, le passage de 32 à 16 bits et la saturation dans l’intervalle non signé. Il me reste un <code>umin</code> pour limiter le résultat au maximum de la vidéo.</p>
-
-      <p>On peut aider le compilateur en réécrivant le C ou en utilisant des <em>intrinsics</em>, des fonctions qui donnent accès aux instructions vectorielles depuis le C. Sur cette boucle, la question qui m’intéressait ensuite était un peu différente. Une fois que j’avais choisi mes instructions, dans quel ordre est-ce que j’allais les écrire ?</p>
-
-      <h2 id="cpu">Que fait le processeur entre deux additions ?</h2>
-
-      <p>J’ai longtemps eu du processeur l’image d’une calculatrice extrêmement rapide. Je prends A et B, je les additionne, je mets le résultat dans C et, de temps en temps, je vais chercher A et B un peu plus loin en mémoire. On peut déjà écrire pas mal d’assembleur avec cette représentation. Elle explique en revanche assez mal pourquoi le simple fait d’intervertir deux lignes peut accélérer un programme.</p>
-
-      <p>Pour exécuter une addition, il faut déjà aller chercher l’instruction elle-même (<abbr title="Instruction Fetch">IF</abbr>), la décoder et lire les registres qu’elle désigne (<abbr title="Instruction Decode">ID</abbr>), effectuer le calcul (<abbr title="Execute">EX</abbr>) et écrire le résultat dans le registre de destination (<abbr title="Write Back">WB</abbr>). On ajoute dans ce modèle un étage d’accès à la mémoire de données (<abbr title="Memory">MEM</abbr>), utile par exemple pour un chargement. Notre addition le traverse sans s’en servir.</p>
-
-      <p>Si j’attends la fin de l’addition pour aller chercher l’instruction suivante, la partie du processeur qui va lire les instructions aura travaillé un cycle sur cinq. Or, dès que je lui ai pris la première instruction pour la décoder, elle est libre d’aller chercher la deuxième. C’est le principe du <a href="https://cs.brown.edu/courses/csci1952y/2024/notes/pipelined_cpu.html"><em>pipeline</em></a>.</p>
-
-      <figure>
-        <div class="stages">
-          <img loading="lazy" src="dav2d/Nopipeline.png" width="876" height="157" alt="Sans pipeline, les trois instructions se succèdent. La troisième se termine au cycle 15.">
-          <img loading="lazy" src="dav2d/Fivestagespipeline.png" width="972" height="282" alt="Avec cinq étages, les instructions démarrent un cycle après l’autre. La troisième se termine au cycle 7 et la cinquième au cycle 9.">
-        </div>
-        <figcaption>Une ligne par instruction, le temps de gauche à droite. La troisième instruction se termine au cycle 15 en haut et au cycle 7 en bas. Schémas de Poil, <a href="https://commons.wikimedia.org/wiki/File:Nopipeline.png">sans pipeline</a> et <a href="https://commons.wikimedia.org/wiki/File:Fivestagespipeline.png">avec pipeline</a>, <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>.</figcaption>
-      </figure>
-
-      <p>Ma première addition prend toujours cinq cycles. Par contre, dans le cas idéal, une fois le pipeline rempli, je récupère un résultat à chaque cycle. C’est la différence entre la <em>latence</em> d’une opération et le <em>débit</em> que je peux obtenir en enchaînant des opérations indépendantes.</p>
-
-      <p>Revenons à <code>morph</code>. Je viens de lancer la multiplication de mes pixels par <code>alpha</code> avec l’ajout de <code>beta</code>. Si je demande tout de suite à décaler le résultat, que se passe-t-il si la multiplication n’est pas finie ?</p>
-
-      <figure>
-        <div class="hazards">
-          <img loading="lazy" src="dav2d/Pipeline_Data_Hazard.svg" width="300" height="190" alt="Le AND a besoin au cycle 4 du résultat que SUB écrit dans le registre au cycle 5.">
-          <img loading="lazy" src="dav2d/Data_Forwarding_(One_Stage).svg" width="320" height="190" alt="Une flèche verte achemine le résultat de l’étage d’exécution directement vers l’exécution suivante.">
-        </div>
-        <figcaption>Dans ce cas plus simple, le <code>AND</code> a besoin du résultat de la soustraction dès le cycle 4, un cycle avant son écriture. Schémas d’Inductiveload, <a href="https://commons.wikimedia.org/wiki/File:Pipeline_Data_Hazard.svg">dépendance de données</a> et <a href="https://commons.wikimedia.org/wiki/File:Data_Forwarding_(One_Stage).svg">transmission directe</a>, domaine public.</figcaption>
-      </figure>
-
-      <p>Si le résultat est déjà calculé et qu’il ne lui reste qu’à être écrit dans son registre, on peut le récupérer directement à la sortie de l’unité de calcul et le fournir à l’instruction suivante. C’est le <em>forwarding</em>. Si la donnée n’est réellement pas prête, par exemple parce qu’on attend encore un chargement en mémoire, il faut faire patienter l’instruction qui en dépend. Ce blocage, ou <em>stall</em>, peut laisser passer un cycle sans travail utile dans l’étage suivant. On parle alors de bulle.</p>
-
-      <p>Et c’est là que la deuxième ligne de pixels de tout à l’heure devient intéressante. La distance en mémoire entre les débuts de deux lignes successives s’appelle le <em>stride</em>. Comme mon bloc peut être un petit bout d’une image beaucoup plus large, lire les seize valeurs qui se suivent en mémoire ne me donne pas forcément deux lignes de huit. Je prépare donc deux adresses, dans <code>x8</code> et <code>x9</code>, puis je charge une ligne à chacune de ces adresses.</p>
-
-      <p>Regardez à nouveau <a href="#boucles">ma boucle NEON</a>. Entre le premier <code>smlal</code> qui écrit dans <code>v4</code> et le premier <code>sqshrun</code> qui réutilise <code>v4</code>, j’ai eu le temps de lancer le calcul sur l’autre moitié de la ligne, sur les deux moitiés de la ligne suivante et de décrémenter mon compteur. J’avais besoin de faire tout ça de toute façon. Autant le faire pendant que j’attends mon résultat.</p>
-
-      <p>Au passage, dans une des premières versions que j’ai soumises, j’avais mis les quatre résultats intermédiaires dans <code>v4</code>, <code>v5</code>, <code>v16</code> et <code>v17</code>. En relisant mon code, Martin Storsjö m’a demandé pourquoi, avec tous les registres que j’avais encore de libres, je ne les avais pas tout simplement mis dans <code>v4</code>, <code>v5</code>, <code>v6</code> et <code>v7</code>. Ça paraît assez anecdotique, jusqu’au moment où on se retrouve à essayer de deviner, au milieu de plusieurs centaines de lignes d’assembleur, quelles valeurs vont ensemble.</p>
-
-      <h2>Sur quel processeur ?</h2>
-
-      <p>Ce qui complique un peu l’exercice, c’est qu’une même fonction peut se retrouver sur un Raspberry Pi 3 comme sur un téléphone haut de gamme. Ils peuvent parfaitement comprendre les mêmes instructions et se comporter très différemment quand on les leur donne dans le même ordre.</p>
-
-      <p>Le Cortex-A53 du Raspberry Pi 3 lance les instructions dans l’ordre du programme (<em>in order</em>). Si celle qui doit partir attend une donnée, elle peut bloquer les suivantes, même celles qui auraient déjà tout ce qu’il leur faut pour s’exécuter. J’ai fait mes mesures sur un <a href="https://www.raspberrypi.com/news/raspberry-pi-4-on-sale-now-from-35/">Raspberry Pi 4</a>, dont le Cortex-A72 est, lui, capable de les exécuter <a href="https://developer.arm.com/-/media/Arm%20Developer%20Community/PDF/Learn%20the%20Architecture/Introducing%20the%20Arm%20architecture.pdf?revision=0b6b67ea-edd7-4975-b23c-d4904ac0cb35#page=9">dans le désordre</a> (<em>out of order</em>).</p>
-
-      <p>Ce dernier peut examiner une partie des instructions à venir, déterminer lesquelles ont leurs opérandes disponibles et lancer le calcul de ma deuxième ligne alors que la première est encore en attente. Il valide ensuite les résultats dans l’ordre du programme. Il peut aussi lancer plusieurs instructions au cours du même cycle s’il dispose des unités nécessaires. On dit qu’il est <em>superscalaire</em>. C’est encore une autre forme de parallélisme que le SIMD, et un processeur peut très bien être à la fois superscalaire et <em>in order</em>.</p>
-
-      <p>Un détail qui m’a assez surpris concerne les registres. Si à la fin de ma boucle je réutilise le nom <code>v0</code> pour charger huit nouveaux pixels, il reste peut-être des instructions qui n’ont pas encore lu les huit précédents. Sur un cœur qui fait du <em>renommage de registres</em>, ces deux versions de <code>v0</code> peuvent cohabiter dans deux registres physiques différents. Le processeur sait laquelle fournir à chaque instruction. En revanche, il aura beau renommer <code>v4</code> autant qu’il veut, il faudra toujours avoir calculé le produit avant de pouvoir le décaler.</p>
-
-      <p>J’aurais donc pu continuer à dérouler ma boucle et traiter quatre lignes à la fois, voire huit. J’aurais eu davantage de calculs indépendants à intercaler et moins de branchements. À la fin de chaque tour, le processeur essaie en effet de prédire si on va repartir pour un tour avant même de connaître le résultat du test. S’il se trompe, il doit abandonner le travail engagé sur le mauvais chemin. Une boucle régulière se prédit toutefois assez bien.</p>
-
-      <p>En contrepartie, il faut garder les résultats de toutes ces lignes quelque part. Une fois mes registres épuisés, si je commence à écrire des résultats temporaires en mémoire pour les relire trois instructions plus tard, je risque assez vite de perdre ce que je viens de gagner. Et les registres physiques supplémentaires dont je viens de parler ne me donnent pas un seul nom de registre de plus dans mon programme.</p>
-
-      <p>Pour savoir où m’arrêter, j’utilisais <a href="https://checkasm.videolan.me/">checkasm</a>. L’outil me permettait de vérifier que je retrouvais les mêmes résultats que la fonction C, puis de chronométrer les deux versions. Voilà les mesures que j’avais jointes à ma première contribution sur Raspberry Pi 4. Ces mesures datent du stage. J’ai refait la compilation avec GCC 15.2 pour illustrer cet article.</p>
-
-      <figure class="measure">
-        <img loading="lazy" src="dav2d/checkasm.png" alt="Accélérations de morph sur Cortex-A72 selon la largeur du bloc. 4 pixels, ×6,57. 8 pixels, ×2,34. 16 pixels, ×2,46. 32 pixels, ×2,38. 64 pixels, ×2,36." width="440" height="283">
-        <figcaption>Extrait de ma <a href="https://code.videolan.org/videolan/dav2d/-/merge_requests/744">merge request !744</a>. Chaque paire de lignes correspond à une largeur de bloc.</figcaption>
-      </figure>
-
-      <p>De 8 à 64 pixels de large, je vais à peu près 2,4 fois plus vite sur cette fonction. Et puis il y a le cas des blocs de quatre pixels.</p>
-
-      <p>Je viens de passer un bon moment à vous expliquer l’intérêt de faire rentrer huit valeurs dans un registre. Alors pourquoi est-ce que j’obtiens ma plus forte accélération, un facteur 6,57, précisément quand je n’en mets que quatre ?</p>
-      <h2 id="quatre">Il manque une boucle</h2>
-
-      <p>Qu’est-ce que j’ai chronométré exactement ? Dans le <a href="https://code.videolan.org/videolan/dav2d/-/blob/583c794bf37b221181e9e0d2c382800b90c5bf2c/tests/checkasm/mc.c">test de <code>morph</code></a>, on vérifie toutes sortes de rectangles, puis on chronomètre des carrés. La première mesure porte donc sur un bloc de 4 × 4 pixels. Pour traiter seize valeurs, le temps passé à se demander si on est arrivé au bout de la ligne commence à compter.</p>
-
-      <p>Si vous reprenez <a href="#boucles">ma boucle</a>, je tiens deux comptes. Combien de pixels me reste-t-il à traiter sur cette ligne ? Combien de lignes me reste-t-il dans le bloc ? Pour une largeur de quatre, la première question ne se pose plus. Chaque ligne tient dans un seul chargement de 64 bits. Dans <a href="https://code.videolan.org/videolan/dav2d/-/merge_requests/744/diffs">la version intégrée</a>, je charge deux lignes, je traite les huit valeurs, j’écris les deux lignes et il me reste à faire exactement la même chose une deuxième fois.</p>
-
-      <p>Il faut aussi regarder à quoi je compare mon code pour obtenir ce fameux ×6,57. En recompilant le C pour cet article, j’ai eu la curiosité de regarder les quelques lignes qui précèdent la boucle vectorielle.</p>
-
-      <pre class="formula"><code>sub     w13, w4, #1     // largeur − 1
-        …
-cmp     w13, 8
-bls     .L186           // vers le calcul scalaire</code></pre>
-
-      <p>Pour une largeur de quatre, le processeur ne rentre même pas dans la boucle que je vous ai montrée. Et pour huit non plus ! C’est une piste, qui à elle seule n’explique donc pas l’écart entre les deux mesures. Pour départager le coût des boucles et celui du calcul, il faudrait reprendre le binaire du stage, puis chronométrer les variantes une modification à la fois.</p>
-
-      <h2 id="pixel">Le pixel qui aurait dû être noir</h2>
-
-      <p>Avant de vous montrer comment j’ai gagné du temps, voilà comment j’en ai perdu. J’ai retrouvé dans mon historique local quatre messages de commit du 16 juillet, écrits à quelques heures d’intervalle.</p>
-
-      <ol class="logbook" aria-label="Historique local du 16 juillet 2026">
-        <li><code>19d51e86</code> <samp>v0.2 : looperestoration compile mais pas testable</samp></li>
-        <li><code>e55de524</code> <samp>v0.3 : fonctionne sauf quand faut clip a ff</samp></li>
-        <li><code>7181ccb2</code> <samp>v0.3.1 : print de debug</samp></li>
-        <li><code>de13ef2f</code> <samp>v1 : je peux crever en paix</samp></li>
-      </ol>
-
-      <p>Je travaillais sur <a href="https://code.videolan.org/videolan/dav2d/-/merge_requests/764"><code>gdf_add</code></a>. Vers la fin du décodage, un filtre d’AV2, le <a href="https://av2.aomedia.org/v1.0.0/20260528_38f28e7_AV2_Spec_v1.0.0.pdf#page=21" lang="en">Guided Detail Filter</a>, peut accentuer certains détails de l’image. Ma fonction se charge d’appliquer la correction calculée pour chaque pixel. Elle peut aussi bien l’éclaircir que l’assombrir.</p>
-
-      <p>Comment est-ce que je m’aperçois qu’un pixel est faux ? Je n’ai pas un film de deux heures à regarder en espérant voir un point blanc. Le <a href="https://code.videolan.org/videolan/dav2d/-/blob/5e2d575a1ef3c06341fbf2a61c90d11caa235c71/tests/checkasm/looprestoration.c">test de checkasm</a> tire au hasard les dimensions du bloc, les pixels, les erreurs, le facteur d’échelle et les zones à préserver. Il prépare deux copies des mêmes données. <code>call_ref</code> lance le C sur l’une, <code>call_new</code> lance mon assembleur sur l’autre. On compare ensuite les sorties pixel par pixel.</p>
-
-      <p>Prenons un pixel très sombre qui vaut 2 et auquel je dois enlever 3. Je trouve −1. Comme ma sortie est sur 8 bits non signés, tout ce qui est négatif doit être ramené à zéro. Or, sur 16 bits, −1 s’écrit <code>0xffff</code>. Si je lis ces mêmes bits comme un entier non signé, je trouve 65 535. Et quand je demande de ramener 65 535 entre 0 et 255, j’obtiens du blanc.</p>
-
-      <div id="saturation"></div>
-
-      <p>La correction du dernier commit tient essentiellement au remplacement de <code>uqxtn</code> et <code>uqxtn2</code> par <code>sqxtun</code> et <code>sqxtun2</code>. Je voulais bien un résultat <em>non signé</em>. J’avais juste oublié que la question se posait aussi pour l’entrée. Cette histoire concerne ma première version de travail. Vous ne retrouverez plus ces instructions dans la boucle finalement fusionnée.</p>
-
-      <h2 id="masque">Est-ce que ça va plus vite si je fais le calcul pour rien ?</h2>
-
-      <p>Sur certains blocs de 4 × 4 pixels, on doit conserver l’image telle quelle. En C, c’est réglé en une ligne. Si le bit correspondant au bloc est à 1 dans <code>ll_mask</code>, on passe au bloc suivant.</p>
-
-      <p>En assembleur, je lis huit pixels côte à côte sur chacune de mes quatre lignes. J’ai donc la moitié de chaque ligne qui appartient à un bloc, et l’autre moitié à son voisin. Qu’est-ce que je fais si je dois corriger celui de gauche et laisser tranquille celui de droite ?</p>
-
-      <p>Dans <a href="https://code.videolan.org/videolan/dav2d/-/merge_requests/764/diffs">ma première version intégrée</a>, je séparais les deux blocs avec <code>uzp1</code> et <code>uzp2</code>. Je pouvais alors tester chaque bloc indépendamment. Il fallait ensuite tout réentrelacer avec <code>zip1</code> et <code>zip2</code> pour réécrire les pixels dans leur ordre d’origine.</p>
-
-      <p>Il y a une solution beaucoup plus simple. La correction est proportionnelle à un coefficient qu’on appelle <code>scale</code>. Par combien faut-il multiplier une erreur pour être absolument certain de ne pas modifier le pixel ?</p>
-
-      <div id="gdf"></div>
-
-      <p>Dans la <a href="https://code.videolan.org/videolan/dav2d/-/merge_requests/783/diffs">version suivante</a>, je me sers des deux bits pour fabriquer un masque. Avec <code>bic</code>, je mets le coefficient à zéro uniquement là où je veux conserver les pixels. Je peux alors dérouler le même calcul sur toute la ligne. Si les deux blocs sont à préserver, je les saute directement, avant même de charger les pixels.</p>
-
-      <p>Sur mon Cortex-A72, je suis passé de <strong>×6,85 à ×7,67</strong> par rapport au C. Il y a tout de même un piège dans la manière de raconter cette optimisation. Dans la version de checkasm que j’utilisais, le test de correction tirait le masque au hasard, puis le remettait entièrement à zéro avant de chronométrer le bloc de 64 × 64. Pendant cette mesure, les deux blocs étaient donc à traiter. Ce chiffre mesure le gain sur ce cas précis. Il ne me dit pas ce que coûte un bloc sur deux laissé intact.</p>
-
-      <h2 id="mesurer">Où sont passés mes cycles ?</h2>
-
-      <p>Pour vous donner une idée des étapes intermédiaires, le 17 juillet, j’avais noté « 3,08x » dans le titre d’un <a href="#compteur">commit de travail</a>. Une dizaine de jours plus tard, la première version intégrée affichait ×6,85. Entre les deux, j’avais changé jusqu’à la façon de charger les pixels. Comment savoir quelle modification avait vraiment servi ?</p>
-
-      <p>À l’échelle de la boucle, je pouvais isoler une idée, relancer checkasm et revenir en arrière. Dans ce commit, par exemple, pour savoir si j’étais arrivé au bout d’une ligne, j’incrémentais un compteur, je le comparais au nombre de blocs, puis je décidais si je repartais pour un tour. J’avais pourtant ce nombre dès le départ. Autant compter à rebours.</p>
-
-      <figure class="choices" id="compteur">
-        <div class="asm">
-          <div><span class="label">En partant de zéro</span><pre><code><b>add</b>   w8, w8, #1
-<b>cmp</b>   w8, w4
-<b>b.lt</b>  2b</code></pre></div>
-          <div><span class="label">En partant du nombre de blocs</span><pre><code><b>sub</b>   w8, w8, #1
-<b>cbnz</b>  w8, 2b</code></pre></div>
-        </div>
-        <figcaption>Diff du commit local <code>60f3b95b</code>, limité à la fin de la boucle. <code>2b</code> renvoie à l’étiquette 2 qui précède ces instructions.</figcaption>
-      </figure>
-
-      <p>J’ai économisé une comparaison à chaque tour. Combien de cycles ? Ça dépend de ce qui occupait le processeur à cet endroit. Si la comparaison s’exécutait pendant qu’on attendait une donnée, j’ai très bien pu gagner zéro cycle. Le ×3,08 noté dans mon historique concerne la fonction entière comparée au C. Il ne permet pas de chiffrer le gain de ces deux lignes.</p>
-
-      <h2 id="registres">J’ai réussi à économiser un registre. Et après ?</h2>
-
-      <p>Une autre de mes fonctions, <a href="https://code.videolan.org/videolan/dav2d/-/merge_requests/754"><code>sad_refine_mv</code></a>, nous ramène à la main du chef d’orchestre. Je vous ai dit que c’était l’encodeur qui cherchait le mouvement. Dans certains cas, AV2 demande aussi au décodeur d’affiner localement une prédiction. On essaie de petits déplacements autour de la position de départ et on regarde, pour chacun d’eux, à quel point deux blocs se ressemblent.</p>
-
-      <p>Pour ça, je soustrais les pixels qui se font face, je prends les valeurs absolues et je les additionne. C’est la <em lang="en">Sum of Absolute Differences</em>, d’où le nom de la fonction. À la fin de la recherche, il me reste entre autres deux petites valeurs à écrire en mémoire, le déplacement vertical et le déplacement horizontal. Elles occupent un octet chacune.</p>
-
-      <p>Au cours de la revue, Martin m’a proposé de garder une constante dans un registre général pour éviter de la récupérer à plusieurs reprises depuis un registre vectoriel. Il me manquait justement un registre. Comme mes deux coordonnées allaient finir côte à côte en mémoire, autant les ranger ensemble dès le départ. En simplifiant, voilà les deux possibilités que j’avais en tête.</p>
-
-      <figure class="choices">
-        <div class="asm">
-          <div><span class="label">Deux octets indépendants</span><pre><code><b>mov</b>   w10, w4
-<b>mov</b>   w11, w8
-…
-<b>strb</b>  w10, [x7]
-<b>strb</b>  w11, [x7, #1]</code></pre></div>
-          <div><span class="label">Les deux dans le même registre</span><pre><code><b>mov</b>   w10, w4
-<b>bfi</b>   w10, w8, #8, #8
-…
-<b>strh</b>  w10, [x7]</code></pre></div>
-        </div>
-        <figcaption>Extraits simplifiés pour isoler le rangement des deux coordonnées. <code>bfi</code> insère ici les huit bits de la seconde juste après ceux de la première.</figcaption>
-      </figure>
-
-      <p>J’étais assez content de moi. Un registre et une instruction de moins. Salomé Thirot m’a fait remarquer que je venais aussi de créer une dépendance. Les deux <code>mov</code> pouvaient partir indépendamment. Mon <code>bfi</code>, lui, doit attendre le contenu de <code>w10</code>, et le stockage doit à son tour attendre le <code>bfi</code>.</p>
-
-      <p>Dans le <a href="https://code.videolan.org/videolan/dav2d/-/commit/13fe72c71b0e3c07d8f1aeb51908240b3a1e893c">code qui a été retenu</a>, vous trouverez finalement deux <code>strb</code>. J’ai emprunté un registre supplémentaire, <code>x19</code>, dont je sauvegarde le contenu sur la pile à l’entrée de la fonction et que je restaure à la sortie. Deux accès mémoire en plus, payés une seule fois par appel. Sur mon Raspberry Pi, cette variante était légèrement plus rapide.</p>
-
-      <h2 id="splat">Comment faire rentrer six octets dans seize ?</h2>
-
-      <p>Pour <a href="https://code.videolan.org/videolan/dav2d/-/merge_requests/811/diffs"><code>splat_mv</code></a>, ma dernière proposition de l’été, j’ai passé un certain temps sur une opération qui paraît assez élémentaire. J’ai six octets. J’aimerais bien les recopier plusieurs fois de suite.</p>
-
-      <p>Ces six octets contiennent des informations de mouvement qu’on veut garder pour d’autres images. Appelons-les A, B, C, D, E et F. Dans un registre NEON de seize octets, j’arrive à ranger deux copies et les quatre premiers octets de la troisième. Si j’écris à nouveau le même registre juste derrière, la troisième copie devient <code>ABCDAB</code>. Il fallait reprendre à E.</p>
-
-      <div id="splat-demo"></div>
-
-      <p>Le motif retombe sur ses pieds au bout de 48 octets. J’ai donc préparé <a href="https://code.videolan.org/videolan/dav2d/-/commit/1a83de98b82b9348b812ccee0984094d91fbc1b9">trois listes d’indices</a> qui commencent respectivement à 0, 4 et 2. L’instruction <code>tbl</code> va chercher, pour chaque octet de sortie, l’octet d’entrée désigné par l’indice. Trois instructions de ce type me donnent huit copies complètes, que je peux ensuite écrire par paquets de 48 octets sur les lignes assez larges.</p>
-
-      <p>Sur l’ensemble du stage, <a href="https://code.videolan.org/videolan/dav2d/-/merge_requests?scope=all&amp;state=merged&amp;author_username=Maxime2">cinq de mes propositions</a> ont été intégrées à dav2d. <a href="https://code.videolan.org/videolan/dav2d/-/merge_requests/811">Celle-ci</a> est encore ouverte au moment où j’écris ces lignes.</p>
-
-      <h2 id="revue">Qui relit mes trois lignes d’assembleur ?</h2>
-
-      <p>Je travaillais dans les bureaux de Videolabs. Assez paradoxalement, les gens avec qui je discutais le plus de mon code n’y étaient pas. Je choisissais une fonction dans le wiki du projet, je regardais le C et, quand j’avais de la chance, quelqu’un avait déjà écrit une version pour une autre profondeur de pixels. Je commençais par noter quelles lignes charger, dans quels registres les ranger et à quel moment je pouvais écraser chacune des valeurs. Une bonne partie de mes questions se réglait ensuite sur IRC ou dans les commentaires de la <em>merge request</em>.</p>
-
-      <p>Il m’a fallu un peu de temps pour comprendre pourquoi des gens qui travaillent chez Arm consacrent une partie de leur journée à relire le code d’un stagiaire d’une autre entreprise, sur un projet que tout le monde pourra récupérer gratuitement.</p>
-
-      <p>En discutant avec Salomé, qui travaille dans l’équipe SIMD Performance d’Arm, j’ai fini par prendre la question dans l’autre sens. Si demain, à qualité égale, une vidéo se lit sans saccades sur un téléphone et fait chauffer celui d’à côté, qui va se demander quelle part de la différence vient de la puce et quelle part vient du décodeur ? Pour Arm, il y a un intérêt assez direct à ce que les logiciels qui tournent sur ses processeurs sachent s’en servir. Et les difficultés que rencontre l’équipe en écrivant ces logiciels peuvent à leur tour remonter aux gens qui conçoivent les processeurs.</p>
-
-      <h2 id="ia">Et l’IA dans tout ça ?</h2>
-
-      <p>Il y a une question que j’ai trouvée assez pratique à poser à un modèle de langage. Comment s’appelle l’instruction qui fait ce que je viens de passer trois lignes à décrire ? Pour reprendre mon pixel blanc, je cherche à passer de seize bits signés à huit bits non signés, en ramenant les valeurs qui dépassent aux deux extrémités de l’intervalle. Bonne chance pour retrouver <code>sqxtun</code> dans un index si vous ne savez pas déjà à peu près comment Arm nomme ses instructions.</p>
-
-      <p>Je m’en servais surtout pour retrouver une instruction ou une courte séquence, que j’allais ensuite vérifier dans la <a href="https://developer.arm.com/-/media/Arm%20Developer%20Community/PDF/Neon%20Programmers%20Guide/102159_0104_01_CodingForNeon.pdf?revision=a3235e10-ded9-4ac8-a415-badcafdd56a6#page=28">documentation d’Arm</a> et tester. Pour une fonction entière, ce qui me prenait du temps était souvent de trouver une autre façon de disposer les données. Une fois que j’avais décidé de multiplier par zéro les pixels à préserver, trouver le nom de l’instruction qui efface les bons bits était la partie facile.</p>
-
-      <p>La ressource sur laquelle j’ai probablement passé le plus de temps reste un livre qu’on m’a conseillé au début du stage, <cite lang="en">Computer Architecture: A Quantitative Approach</cite>, de Hennessy et Patterson. J’en ai lu la quasi-totalité. J’aurais assez peu parié, en arrivant, que j’allais passer autant de temps à lire pour finir par supprimer quelques lignes de code.</p>
-
-      <h2 id="amdahl">Est-ce que ma vidéo se lit dix fois plus vite ?</h2>
-
-      <p>Dans <a href="https://code.videolan.org/videolan/dav2d/-/merge_requests/778">ma version de <code>gdf_add</code> sur 16 bits</a>, j’ai obtenu un facteur 10,81 en 12 bits, tous les blocs étant à traiter. En 10 bits, dans la même configuration, j’obtenais 7,45. Ça peut paraître curieux d’aller plus vite avec des valeurs plus grandes. Le décalage à appliquer vaut ici <code>12 − profondeur</code>. En 12 bits il vaut zéro, ce qui me permet de sauter toute une série d’instructions d’arrondi et de correction du signe.</p>
-
-      <p>Supposons maintenant qu’avant optimisation il faille 100 millisecondes pour décoder une image, dont 5 passées dans ma fonction. Même si j’arrivais à la faire disparaître complètement, il resterait toujours 95 millisecondes de travail. C’est le principe de la <a href="https://www-inst.eecs.berkeley.edu/~n252/paper/Amdahl.pdf">loi d’Amdahl</a>.</p>
-
-      <div id="amdahl-demo"></div>
-
-      <p>Les 5 millisecondes de départ sont un exemple. Pour connaître la vraie proportion, il faudrait prendre une vidéo AV2, mesurer le temps passé dans les différentes fonctions du décodeur, puis recommencer après optimisation. Si je réencode le concert du début en AV2, il y a deux moments que j’aimerais bien comparer. Est-ce que le processeur passe son temps au même endroit quand le téléphone est presque immobile et quand je zoome sur les violons ?</p>
+      <p>Sur un bloc de 32 × 32 pixels, ma version s’exécutait <strong>2,38 fois plus vite</strong> que la référence C sur le Cortex-A72 d’un Raspberry Pi 4. Avec <code>checkasm</code>, j’avais mesuré <a href="https://code.videolan.org/videolan/dav2d/-/merge_requests/744">861,5 ticks en NEON et 2 054,2 en C</a>. Ces mesures datent du stage. La colonne de gauche provient d’une recompilation du C pour cet article.</p>
+      <p>Les deux premiers <code>ldr</code> lancent les chargements. Pendant ce temps, les quatre <code>mov</code> initialisent les accumulateurs avec le biais. Chaque <code>smlal</code> multiplie quatre paires d’entiers de 16 bits et ajoute les produits aux accumulateurs de 32 bits. Les quatre groupes peuvent avancer indépendamment.</p>
+      <p>GCC élargit d’abord les pixels avec <code>zip1</code> et <code>zip2</code>. La multiplication avec élargissement me permet d’éviter cette étape. En sortie, <code>sqshrun</code> décale le résultat et le ramène sur 16 bits non signés avec saturation. Les valeurs négatives sont ainsi ramenées à zéro. Il ne reste qu’à appliquer avec <code>umin</code> la borne haute propre à la vidéo, par exemple 1 023 en 10 bits.</p>
+
+      <h2 id="ia">Un dictionnaire d’instructions</h2>
+      <p>Pendant mon stage, j’ai essayé de faire écrire des fonctions entières à Gemini 3.1 Pro. Le code obtenu était souvent incorrect. Après correction, certaines fonctions s’exécutaient 1,5 à 2 fois plus vite que le C compilé. Sur certaines fonctions écrites à la main, je dépassais un facteur 10, dont <a href="https://code.videolan.org/videolan/dav2d/-/merge_requests/778">10,81 sur un cas de filtrage en 12 bits</a>. Ces essais portaient sur des fonctions différentes. Les gains mesurés concernent chaque fonction prise isolément.</p>
+      <p>Les modèles de langage me servaient surtout de dictionnaire. Même sur une architecture RISC, le jeu d’instructions est suffisamment vaste pour qu’il soit difficile de savoir qu’une opération comme <code>sqshrun</code> existe. Je pouvais décrire le décalage souhaité, le signe et la taille des données avant et après conversion, puis vérifier l’instruction proposée dans la documentation Arm. Avec <code>checkasm</code>, je comparais ensuite le résultat de la fonction à celui de la version C, pixel par pixel, avant de la chronométrer.</p>
     </article>
   </main>
 </body>
