@@ -10,86 +10,187 @@
   respectMotion();
   reduce.addEventListener?.('change', respectMotion);
 
-  // Each record contains the CAVLC coefficient bit count for one macroblock
-  // and its decoded prediction partitions [x,y,w,h,dx,dy] in luma pixels, followed by the summed MVD bit count.
-  const data=JSON.parse(document.querySelector('#partitions').textContent);
-  const target=document.querySelector('.current');
-  const canvases=[...document.querySelectorAll('.sync canvas')];
-  const format=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:3});
-  const number=n=>format.format(n).replace('-','−');
-  const clamp=(n,lo,hi)=>Math.min(hi,Math.max(lo,n));
-  let index=33,part=0;
-  function paint(canvas){
-    const scale=112/canvas.clientWidth;
-    canvas.width=canvas.height=Math.round(canvas.clientWidth*Math.max(devicePixelRatio,2));
-    const c=canvas.getContext('2d');
-    c.scale(canvas.width/112,canvas.width/112);
-    c.lineJoin=c.lineCap='round';
-    function stroke(color,width){
-      c.strokeStyle='#090f10c9'; c.lineWidth=(width+1.5)*scale; c.stroke();
-      c.strokeStyle=color; c.lineWidth=width*scale; c.stroke();
-    }
-    function box(x,y,w,h,color,width){
-      c.beginPath(); c.rect(x,y,w,h); stroke(color,width);
-    }
-    return {c,scale,stroke,box};
+  // One entry per H.264 macroblock in raster order:
+  // [coefficient bits, [x, y, width, height, mvX, mvY][], MVD bits, skip count].
+  // A negative count identifies intra prediction. Distances are in luma pixels.
+  const data = JSON.parse(document.querySelector('#partitions').textContent);
+  const target = document.querySelector('.current');
+  const overview = document.querySelector('.locator');
+  const panels = [...document.querySelectorAll('.sample')];
+  const label = document.querySelector('#measure');
+  const cost = document.querySelector('#cost');
+  const bar = document.querySelector('#bar');
+  const breakdown = document.querySelector('#breakdown');
+  const viewport = overview.querySelector('span');
+  const W = 1280, H = 720, size = 112;
+  const orange = '#ff9c45', sky = '#96d7ff';
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  const bits = n => n + (n > 1 ? ' bits' : ' bit');
+  const blockAt = (x,y) => Math.floor(x/16) + Math.floor(y/16) * (W/16);
+  let left, top, index, active;
+  function origin(x, y) {
+    left = clamp(Math.round(x), 0, W-size);
+    top = clamp(Math.round(y), 0, H-size);
   }
-  function draw(){
-    const [residualBits,parts,motionBits]=data[index], [x,y,w,h,dx,dy]=parts[part];
-    const left=index%7*16, top=Math.floor(index/7)*16;
-    const [prev,now,res]=canvases.map(paint);
-    const mint='#98ffda',gold='#ffd08a';
-    const sx=clamp(0,Math.max(...parts.map(([x,y,w,h,u])=>x+w+u-112)),Math.min(...parts.map(([x,y,w,h,u])=>x+u)));
-    const sy=clamp(0,Math.max(...parts.map(([x,y,w,h,u,v])=>y+h+v-112)),Math.min(...parts.map(([x,y,w,h,u,v])=>y+v)));
-    const img=document.querySelector('.prev img');
-    img.style.left=(-(16+sx)*100/112)+'%'; img.style.top=(-(16+sy)*100/112)+'%';
-    const {c,scale}=now;
-    c.fillStyle='#080b1033';c.fillRect(0,0,112,112);
-    c.beginPath();
-    for(const [,list] of data) for(const [a,b,u,v] of list)c.rect(a,b,u,v);
-    c.strokeStyle='#ffffff83';c.lineWidth=.68*scale;c.stroke();
-    function vector([a,b,u,v,m,n],active){
-      const size=Math.hypot(m,n);
-      if(!size||(!active && size<.85))return;
-      const length=Math.min(Math.max(3*scale,size*2.7),Math.min(u,v)*.82);
-      const head=Math.min(length*.46,3.8*scale);
-      c.save();c.translate(a+u/2,b+v/2);c.rotate(Math.atan2(n,m));c.translate(-length/2,0);
-      c.beginPath();c.moveTo(0,0);c.lineTo(length,0);c.moveTo(length-head,-head*.72);c.lineTo(length,0);c.lineTo(length-head,head*.72);
-      now.stroke(active?gold:mint,active?2:1.35);c.restore();
-    }
-    for(const [,list] of data)for(const p of list)vector(p,false);
-    for(const [a,b,u,v,m,n] of parts)prev.box(a+m-sx,b+n-sy,u,v,mint,1.25);
-    for(const panel of [now,res])panel.box(left,top,16,16,mint,2);
-    if(parts.length>1){
-      prev.box(x+dx-sx,y+dy-sy,w,h,gold,1.6);
-      now.box(x,y,w,h,gold,1.6);
-    }
-    vector(parts[part],true);
-    const label='Bloc '+(index+1)+' · Partition '+w+' × '+h+' px · MV ('+number(dx)+' ; '+number(dy)+') px';
-    document.querySelector('.readout').textContent=label;
-    const bits=residualBits+motionBits;
-    const breakdown=residualBits+' bits de résidu + '+motionBits+' bits de mouvement';
-    document.querySelector('#breakdown').textContent=breakdown;
-    const cost=bits+' bit'+(bits===1?'':'s')+' · '+number(bits/8)+' octet'+(bits>8?'s':'');
-    document.querySelector('#cost').textContent=cost;
-    document.querySelector('#bar').style.width=(bits/6144*100)+'%';
-    target.setAttribute('aria-label',label+' · '+breakdown+' · '+cost);
+  function select(x, y) {
+    x = clamp(Math.floor(x), 0, W-1);
+    y = clamp(Math.floor(y), 0, H-1);
+    index = blockAt(x, y);
+    active = data[index][1].find(([a,b,w,h]) => x>=a && x<a+w && y>=b && y<b+h);
   }
-  target.addEventListener('click',e=>{
-    if(!e.detail){index=(index+1)%49;part=0;draw();return;}
-    const r=target.getBoundingClientRect();
-    const x=clamp((e.clientX-r.left)*112/r.width,0,111.999),y=clamp((e.clientY-r.top)*112/r.height,0,111.999);
-    index=Math.floor(y/16)*7+Math.floor(x/16);
-    part=data[index][1].findIndex(([a,b,w,h])=>x>=a&&x<a+w&&y>=b&&y<b+h);
-    draw();
-  });
-  target.addEventListener('keydown',e=>{
-    const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
-    if(!d)return;
-    e.preventDefault();
-    index=clamp(Math.floor(index/7)+d[1],0,6)*7+clamp(index%7+d[0],0,6);
-    part=0;draw();
-  });
-  window.addEventListener('resize',draw);
-  draw();
+  function home() {
+    origin(768,384);
+    select(789,405);
+    update();
+  }
+  function show(x,y) {
+    origin(x-size/2, y-size/2);
+    select(x,y);
+    update();
+  }
+  // Keep the same framing on each panel unless the predictor lies outside it.
+  function fit(start, parts, axis, extent) {
+    const far = Math.max(...parts.map(p => p[axis]+p[axis+2]+p[axis+4]));
+    const near = Math.min(...parts.map(p => p[axis]+p[axis+4]));
+    return clamp(clamp(start, Math.ceil(far-size), Math.floor(near)), 0, extent-size);
+  }
+  function draw(panel, viewX, viewY, parts, intra) {
+    const img = panel.querySelector('img');
+    img.style.left = -100*viewX/size + '%';
+    img.style.top = -100*viewY/size + '%';
+    const canvas = panel.querySelector('canvas');
+    const width = panel.getBoundingClientRect().width;
+    if (!width) return;
+    const px = size/width;
+    const side = Math.round(width*Math.max(2,devicePixelRatio));
+    if (canvas.width!==side) canvas.width = canvas.height = side;
+    const c = canvas.getContext('2d');
+    c.setTransform(side/size,0,0,side/size,0,0);
+    c.clearRect(0,0,size,size);
+    const ref = panel.classList.contains('prev');
+    if (ref && intra) return;
+    if (panel === target) {
+      c.beginPath();
+      for (let y=top-top%16; y<top+size; y+=16) {
+        for (let x=left-left%16; x<left+size; x+=16) {
+          for (const [a,b,w,h] of data[blockAt(x,y)][1]) c.rect(a-left,b-top,w,h);
+        }
+      }
+      c.strokeStyle = 'rgba(255,255,255,.55)';
+      c.lineWidth = .58*px;
+      c.stroke();
+    }
+    function outline(p, color, weight) {
+      const [x,y,w,h,dx,dy] = p;
+      const a = x-viewX+(ref?dx:0), b = y-viewY+(ref?dy:0);
+      // The motion-compensated reference can extend into the padded frame edge.
+      const pad = px*weight/2;
+      const x0 = Math.max(a,pad), y0 = Math.max(b,pad);
+      const x1 = Math.min(a+w,size-pad), y1 = Math.min(b+h,size-pad);
+      if (x1<=x0 || y1<=y0) return;
+      c.beginPath();
+      c.rect(x0,y0,x1-x0,y1-y0);
+      c.lineWidth = (weight+.75)*px;
+      c.strokeStyle = '#090f108c';
+      c.stroke();
+      c.lineWidth = weight*px;
+      c.strokeStyle = color;
+      c.stroke();
+    }
+    for (const p of parts) if (p!==active) outline(p,sky,1);
+    outline(active,orange,1.35);
+  }
+  function update() {
+    const [coeff,parts,mvd,skip] = data[index];
+    const rx = fit(left,parts,0,W), ry = fit(top,parts,1,H);
+    draw(panels[0],rx,ry,parts,skip<0);
+    draw(panels[1],left,top,parts,false);
+    draw(panels[2],left,top,parts,false);
+    viewport.style.left = 100*left/W+'%';
+    viewport.style.top = 100*top/H+'%';
+    let total = coeff + mvd, note;
+    if (skip>0) {
+      // mb_skip_run belongs to the whole run. Do not invent a separate MV fee.
+      total = 2*Math.floor(Math.log2(skip+1))+1;
+      label.textContent = 'Mode skip';
+      cost.textContent = bits(total)+' pour '+skip+(skip>1?' blocs':' bloc');
+      note = 'Aucun résidu. Le décodeur déduit le vecteur des blocs voisins.';
+    } else if (skip<0) {
+      label.textContent = 'Résidu seul';
+      cost.textContent = coeff ? bits(coeff) : 'Aucune correction';
+      note = 'Prédiction dans l’image courante, sans vecteur de mouvement.';
+    } else {
+      label.textContent = 'Résidu + MV';
+      cost.textContent = bits(coeff)+' + '+bits(mvd)+' = '+bits(total);
+      note = '';
+    }
+    bar.style.width = 100*total/6144+'%';
+    bar.style.minWidth = total ? '1px' : '0';
+    breakdown.textContent = note;
+    const [x,y,w,h,dx,dy] = active;
+    const position = 'Sélection en ('+x+', '+y+'), '+w+' sur '+h+' pixels.';
+    const motion = skip<0?'':(' Mouvement de '+dx+' et '+dy+' pixels.');
+    target.setAttribute('aria-label',position+motion+' '+label.textContent+' '+cost.textContent+'. '+note);
+  }
+  for (const element of [target,overview]) {
+    const wide = element===overview;
+    let drag;
+    function coords(e) {
+      const r = element.getBoundingClientRect();
+      return [(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height];
+    }
+    function point(e) {
+      const [x,y] = coords(e);
+      if (wide) show(x*W,y*H);
+      else {
+        select(left+clamp(x*size,0,size-.01),top+clamp(y*size,0,size-.01));
+        const [u,v] = active;
+        const a=u-u%16, b=v-v%16;
+        origin(clamp(left,a+16-size,a),clamp(top,b+16-size,b));
+        update();
+      }
+    }
+    element.addEventListener('pointerdown', e => {
+      if (e.button!==0 || !e.isPrimary) return;
+      element.setPointerCapture(e.pointerId);
+      drag = {x:e.clientX,y:e.clientY,left,top,id:e.pointerId,moved:false};
+      if (wide) point(e);
+    });
+    element.addEventListener('pointermove', e => {
+      if (!drag || drag.id!==e.pointerId) return;
+      const dx=e.clientX-drag.x, dy=e.clientY-drag.y;
+      if (!drag.moved && Math.hypot(dx,dy)<3) return;
+      drag.moved = true;
+      if (wide) return point(e);
+      const scale = size/element.getBoundingClientRect().width;
+      origin(drag.left-dx*scale,drag.top-dy*scale);
+      select(left+size/2,top+size/2);
+      update();
+    });
+    element.addEventListener('pointerup', e => {
+      if (drag?.id!==e.pointerId) return;
+      if (!drag.moved && !wide) point(e);
+      drag = null;
+    });
+    element.addEventListener('lostpointercapture', () => {drag=null;});
+    element.addEventListener('click', e => { if (!e.detail) home(); });
+    element.addEventListener('keydown', e => {
+      if (e.key==='Home') { e.preventDefault(); home(); return; }
+      const dir = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+      if (!dir) return;
+      e.preventDefault();
+      const [dx,dy] = dir, [x,y,w,h] = active;
+      if (wide || e.shiftKey) {
+        show(x+w/2+dx*size/2,y+h/2+dy*size/2);
+      } else {
+        select(x+w/2+dx*(w/2+.5), y+h/2+dy*(h/2+.5));
+        const [u,v] = active;
+        const a=u-u%16, b=v-v%16;
+        origin(clamp(left,a+20-size,a-4),clamp(top,b+20-size,b-4));
+        update();
+      }
+    });
+  }
+  window.addEventListener('resize',update);
+  home();
 })();
