@@ -196,3 +196,82 @@
   window.addEventListener('resize',update);
   home();
 })();
+
+// Édition temporaire de l’article. Aucun brouillon ne quitte le navigateur.
+(() => {
+  const blocks = [...document.querySelectorAll('article > :is(h1,h2,h3,p)')];
+  if (!blocks.length) return;
+  const original = blocks.map(el => el.cloneNode(true));
+  const key = 'portfolio:dav2d:brouillon:1';
+  let changes = {}, editing = false, failed = false;
+  try { changes = JSON.parse(localStorage.getItem(key)) || {}; }
+  catch { failed = true; }
+  const style = document.createElement('style');
+  style.textContent = `
+    #redaction {position:fixed;bottom:12px;right:12px;z-index:100;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;max-width:calc(100vw - 24px);background:#191c1b;color:#e3e3da;border:1px solid #525b57;border-radius:6px;padding:4px;font:13px/1.35 system-ui}
+    #redaction button {cursor:pointer;background:transparent;color:inherit;border:0;border-radius:3px;padding:6px 9px;font:inherit}
+    #redaction button:hover,#redaction button:focus-visible {background:#35423f}
+    #redaction button:first-child {color:#ace1d1}
+    #redaction span {padding:0 6px}
+    article > [contenteditable] {cursor:text;white-space:pre-wrap;overflow-wrap:anywhere;scroll-margin-block:7rem}
+    article > [contenteditable]:hover {outline:1px dashed #647972;outline-offset:4px}
+    article > [contenteditable]:focus {outline:1px solid #a0cabf;outline-offset:4px}
+    article > [contenteditable] a {pointer-events:none}
+    body.redaction {padding-bottom:8rem}
+    @media print {#redaction {display:none}}
+  `;
+  document.head.append(style);
+  const bar = document.createElement('div');
+  bar.id = 'redaction';
+  bar.innerHTML = '<button>Modifier le texte</button><span role="status" hidden></span><button hidden>Exporter</button><button hidden>Réinitialiser</button>';
+  document.body.append(bar);
+  const [toggle,status,download,reset] = bar.children;
+  function refresh() {
+    toggle.textContent = editing ? 'Terminer' : Object.keys(changes).length ? 'Reprendre le brouillon' : 'Modifier le texte';
+    status.textContent = failed ? 'Sauvegarde impossible · exportez' : Object.keys(changes).length ? 'Enregistré sur cet appareil' : 'Brouillon local';
+  }
+  function save() {
+    try { localStorage.setItem(key,JSON.stringify(changes)); failed=false; }
+    catch { failed=true; }
+    refresh();
+  }
+  function edit(on) {
+    editing=on;
+    document.body.classList.toggle('redaction',on);
+    status.hidden=download.hidden=reset.hidden=!on;
+    blocks.forEach((el,i)=>{
+      el.replaceChildren(...original[i].cloneNode(true).childNodes);
+      if (on) {
+        const draft=changes[i];
+        if (draft && draft.before===original[i].textContent) el.textContent=draft.after;
+        el.contentEditable='plaintext-only';
+        if (!el.isContentEditable) el.contentEditable='true';
+      } else el.removeAttribute('contenteditable');
+    });
+    refresh();
+  }
+  blocks.forEach((el,i)=>{
+    el.addEventListener('input',()=>{
+      const before=original[i].textContent, after=el.innerText;
+      if (before===after) delete changes[i];
+      else changes[i]={before,after};
+      save();
+    });
+    el.addEventListener('dblclick',e=>{
+      if (!editing && !e.target.closest('a')) {edit(true);el.focus({preventScroll:true});}
+    });
+  });
+  toggle.onclick=()=>edit(!editing);
+  reset.onclick=()=>{
+    if (!confirm('Effacer toutes les corrections de ce brouillon sur cet appareil ?')) return;
+    changes={};save();edit(true);
+  };
+  download.onclick=()=>{
+    const text=blocks.map(el=>(el.tagName==='P'?'':'#'.repeat(Number(el.tagName[1]))+' ')+el.innerText).join('\n\n');
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
+    a.download='dav2d-corrige.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+  };
+  refresh();
+  if (new URLSearchParams(location.search).has('edit')) edit(true);
+})();
