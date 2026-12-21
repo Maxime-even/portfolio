@@ -114,7 +114,9 @@
       total = 2*Math.floor(Math.log2(skip+1))+1;
       label.textContent = 'Mode skip';
       cost.textContent = bits(total)+' pour '+skip+(skip>1?' blocs':' bloc');
-      note = 'Aucun résidu. Le décodeur déduit le vecteur des blocs voisins.';
+      note = skip === 1
+        ? 'Ici, '+bits(total)+' suffisent pour dire au décodeur de garder ce bloc tel qu’il l’a prédit.'
+        : 'Ici, la prédiction suffit pour '+skip+' blocs d’affilée. L’encodeur envoie juste le nombre '+skip+', codé sur '+bits(total)+'.';
     } else if (skip<0) {
       label.textContent = 'Résidu seul';
       cost.textContent = coeff ? bits(coeff) : 'Aucune correction';

@@ -217,3 +217,27 @@ pre code { font:inherit; }
   .viz,.sync { print-color-adjust:exact; }
   .arm-source img { filter:none; mix-blend-mode:normal; }
 }
+
+/* Mêmes étages et même axe de temps pour les deux variantes de chaque figure. */
+.timing { --side:5.7rem; --row:1.75rem; }
+.timing .cycle-numbers { margin-left:var(--side); }
+.timeline { display:grid; grid-template-columns:var(--side) minmax(0,1fr); }
+.timeline .names,.timeline .track { display:grid; grid-template-rows:repeat(var(--lines),var(--row)); }
+.timeline .names { color:var(--muted); font:normal .78rem/1.1 var(--sans); }
+.timeline .names span { display:flex; align-items:center; }
+.timing .track-title span { white-space:nowrap; }
+.simd .timeline:last-child .phase-2 { display:flex; justify-content:center; }
+.simd .phase-2 small { font:inherit; margin-left:.5ch; }
+@media(max-width:43rem) {
+  .simd .timeline:last-child .phase-2 { flex-direction:column; line-height:1; }
+  .simd .phase-2 small { margin:0; font-size:.91em; }
+  .timing { --row:1.52rem; --side:4.7rem; }
+  .timeline .names { font-size:.72rem; }
+}
+@media(max-width:30rem) {
+  .timing { --side:3.85rem; }
+  .timeline .names { font-size:clamp(.6rem,2.7vw,.7rem); }
+  .timing .track-title,.timing .track-title span { font-size:clamp(.74rem,3.3vw,.84rem); }
+  .timing .track span { font-size:clamp(.55rem,2.7vw,.74rem); }
+  .timing .cycle-numbers { font-size:.64rem; }
+}
