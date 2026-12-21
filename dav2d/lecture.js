@@ -244,7 +244,7 @@
       if (on) {
         const draft=changes[i];
         if (draft && draft.before===original[i].textContent) el.textContent=draft.after;
-        el.contentEditable='plaintext-only';
+        try { el.contentEditable='plaintext-only'; } catch { el.contentEditable='true'; }
         if (!el.isContentEditable) el.contentEditable='true';
       } else el.removeAttribute('contenteditable');
     });
@@ -257,8 +257,14 @@
       else changes[i]={before,after};
       save();
     });
-    el.addEventListener('dblclick',e=>{
-      if (!editing && !e.target.closest('a')) {edit(true);el.focus({preventScroll:true});}
+    el.addEventListener('click',e=>{
+      if (editing || e.target.closest('a') || !getSelection().isCollapsed) return;
+      edit(true);
+      el.focus({preventScroll:true});
+      const pos=document.caretPositionFromPoint?.(e.clientX,e.clientY);
+      const range=pos ? null : document.caretRangeFromPoint?.(e.clientX,e.clientY);
+      const node=pos?.offsetNode ?? range?.startContainer;
+      if (node && el.contains(node)) getSelection().collapse(node,pos?.offset ?? range.startOffset);
     });
   });
   toggle.onclick=()=>edit(!editing);
