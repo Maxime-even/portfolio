@@ -204,7 +204,7 @@
   const original=doc.cloneNode(true);
   const fixed=[...doc.querySelectorAll(':scope > :is(figure,video,pre)')];
   const originals=[...original.querySelectorAll(':scope > :is(figure,video,pre)')];
-  const key='dav2d-document-v3';
+  const key='dav2d-document-v4';
   const style=document.createElement('style');
   style.textContent=`
     article[contenteditable] { outline:none; overflow-wrap:anywhere; caret-color:#a0cabf; }
@@ -329,7 +329,7 @@
     if(saved)doc.replaceChildren(...saved.map(n=>decode(n,fixed)));
     else {
       try {
-        const old=JSON.parse(localStorage.getItem('portfolio:dav2d:brouillon:3')) || {};
+        const old=JSON.parse(localStorage.getItem('portfolio:dav2d:brouillon:4')) || {};
         doc.querySelectorAll(':scope > :is(h1,h2,h3,p)').forEach((el,i)=>{
           if(old[i]?.before===el.textContent){
             const lines=old[i].after.split('\n');
