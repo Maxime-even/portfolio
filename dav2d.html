@@ -8,7 +8,7 @@
   <link rel="canonical" href="https://maxime-even.github.io/portfolio/dav2d.html">
   <link rel="stylesheet" href="style.css?v=fe5067ef47">
   <link rel="stylesheet" href="dav2d/article.css?v=e2e7c203a1">
-  <script defer src="dav2d/lecture.js?v=8240f2d80f"></script>
+  <script defer src="dav2d/lecture.js?v=9a57382a55"></script>
 </head>
 <body>
   <header class="site-header column">
@@ -65,13 +65,13 @@
 
       <h2 id="cpu">L’architecture des calculateurs</h2>
 
-      <p>À l’instar de la partie sur la compression vidéo, je ne présenterai ici que les notions d’architecture des calculateurs utiles au développement en assembleur. Je conseille toutefois vivement à toute personne s’intéressant au développement au niveau machine la lecture de <cite lang="en">Computer Architecture: A Quantitative Approach</cite> de John L. Hennessy et David A. Patterson, qui, d’après les quelques discussions que j’ai pu avoir autour de moi, semble être un passage obligé. Il aborde de plus les thématiques que je laisse de côté ici, avec notamment la gestion des adresses, des interruptions, des niveaux de privilège et des threads, la cohérence des caches ou encore le parallélisme multicœur.</p>
+      <p>Je ne vais présenter ici que les notions d’architecture des processeurs qui m’ont été utiles pour développer en assembleur durant mon stage. Si vous souhaitez aller plus loin, je conseille vivement <cite>Computer Architecture: A Quantitative Approach</cite>, de John L. Hennessy et David A. Patterson, qui, d’après les discussions que j’ai pu avoir avec des profs et des développeurs aguerris, est un rite de passage obligatoire.</p>
 
-      <p>La façon la plus simple d’expliquer comment marche un CPU est de le voir comme une sorte de calculatrice extrêmement rapide. Elle récupère deux valeurs A et B, fait une opération entre les deux et stocke le résultat dans C. Elle doit aussi parfois aller chercher une valeur en RAM ou sauter à une instruction un peu plus loin, mais son travail pourrait se résumer ainsi. Au fur et à mesure du développement des CPU, de très nombreuses techniques sont toutefois apparues pour accélérer cette calculatrice.</p>
+      <p>On imagine souvent qu’un processeur exécute les instructions une par une, chacune attendant la fin de la précédente. C’est pratique pour comprendre un programme, mais ce genre de processeur n’existe en réalité plus depuis au moins 60 ans. Voyons un peu les différentes évolutions qu’il a subies.</p>
 
       <h3 id="pipeline">Le pipeline</h3>
 
-      <p>Pour exécuter une seule instruction, les deux processeurs ci-dessous mettent exactement le même temps, à savoir cinq cycles d’horloge. Pour trois instructions indépendantes, le premier met 15 cycles et le second 7. Pour cent, on passe de 500 à 104 cycles, toujours à la même fréquence.</p>
+      <p>L’exécution d’une instruction n’est en réalité pas une opération atomique, elle peut se  découper en étapes : la lire en mémoire (IF), la décoder (ID), faire le calcul (EX), accéder éventuellement à la mémoire (MEM), puis écrire le résultat dans un registre (WB).</p>
 
       <figure class="viz" id="traitement">
         <div class="viz-title">Les étapes d’une instruction</div>
@@ -80,35 +80,31 @@
         </svg>
       </figure>
 
-      <p>Regardez ce que fait le premier processeur au troisième cycle. Il est déjà allé chercher l’instruction A en mémoire (<i>IF</i>), l’a décodée (<i>ID</i>) et en est à faire le calcul (<i>EX</i>). Il lui reste éventuellement à lire ou à écrire une donnée en mémoire (<i>MEM</i>), puis à ranger le résultat dans un registre (<i>WB</i>). Pendant ce temps, que fait le circuit qui est allé chercher A au premier cycle ?</p>
+      <p>Sans pipeline, en haut, une instruction doit avoir terminé ces cinq étapes avant que la suivante commence. Une telle architecture laisserait donc en réalité la majeure partie de son matériel inactif et en attente la plupart du temps. Pour répondre à ce problème, les architectes ont développé des processeurs avec pipeline, en bas. Ils travaillent comme sur une chaîne de montage : pendant que A est exécutée, B est décodée et C est lue. À chaque coup d’horloge, chaque étage transmet son résultat au suivant.</p>
 
-      <p>Rien. On aurait donc très bien pu lui demander d’aller chercher B dès le deuxième cycle. Au troisième, pendant que le CPU exécute A, il décode B et va chercher C. C’est exactement ce que fait le deuxième processeur. Chacun de ces circuits constitue un étage du <i>pipeline</i>. À chaque coup d’horloge, les résultats intermédiaires sont enregistrés pour servir d’entrée à l’étage suivant.</p>
+      <p>Une fois le pipeline rempli, une instruction se termine à chaque cycle (CPI = 1) : on va cinq fois plus vite sans toucher à la fréquence.</p>
 
-      <p>Si vous suivez une instruction de gauche à droite, il lui faut toujours cinq cycles pour traverser le pipeline. Sa latence n’a pas changé. Regardez maintenant les cases jaunes. Une fois le pipeline rempli, il en sort une instruction à chaque cycle. On a donc multiplié le débit par cinq.</p>
-
-      <p>Et si on augmentait aussi la fréquence ? Pour donner le prochain coup d’horloge, il faut attendre que l’étage le plus lent ait fini son travail. En subdivisant les étages les plus longs, on peut donc raccourcir la durée d’un cycle. Chaque instruction prend alors davantage de cycles, mais si on arrive toujours à en terminer une par cycle, on en termine davantage par seconde. C’est le <i>superpipelining</i>.</p>
+      <p>La fréquence est limitée, entre autres, par l’étage le plus lent. En subdivisant les étages, surtout les plus longs, on obtient un pipeline plus profond qu’on peut cadencer plus vite : c’est le superpipelining. Chaque instruction demande alors plus de cycles (latence), mais il en sort toujours une par cycle (débit). Les cycles étant plus courts, on exécute donc plus d’instructions par seconde.</p>
 
       <h3 id="processeurs-superscalaires">Les processeurs superscalaires</h3>
 
-      <p>Sur le schéma précédent, j’ai représenté l’étage d’exécution par une petite case orange. Voici, à droite, ce qu’on retrouve à la place de cette case sur le Cortex-A72 d’un Raspberry Pi 4.</p>
+      <p>L’étage EX cache en réalité plusieurs circuits spécialisés : calcul entier, calcul flottant ou vectoriel, accès à la mémoire, branchements. Voici ce qu’on trouve à sa place sur le Cortex-A72 d’un Raspberry Pi 4.</p>
 
       <figure class="arm-source" id="superscalaire">
         <a href="https://documentation-service.arm.com/static/5ed75eeeca06a95ce53f93c7#page=6" title="D’après Arm, Cortex-A72 Software Optimization Guide, p. 6"><img src="dav2d/unites-execution.png" width="1777" height="885" loading="lazy" alt="Sur le Cortex-A72, les instructions lues et décodées sont aiguillées vers huit unités spécialisées dans les branchements, les calculs entiers, les calculs flottants ou vectoriels et les accès à la mémoire."></a>
       </figure>
 
-      <p>Le circuit qui multiplie deux entiers a assez peu de choses en commun avec celui qui va me chercher des pixels en mémoire. Si je connais déjà l’adresse des pixels et les deux valeurs à multiplier, pourquoi ne pas lancer les deux opérations au cours du même cycle ?</p>
+      <p>Puisque ces unités sont distinctes, pourquoi ne pas les faire travailler en même temps ? Un processeur superscalaire lit et décode plusieurs instructions par cycle, puis les répartit entre ses unités. Chacune possède son propre pipeline, plus ou moins long : une addition peut se terminer bien avant une division lancée au même moment.</p>
 
-      <p>C’est le principe d’un processeur <i>superscalaire</i>. Il faut pour cela être capable, en amont, de récupérer et de décoder plusieurs instructions à la fois, puis de les répartir entre les différentes unités d’exécution. Chacune peut avoir son propre pipeline. Une addition peut ainsi se terminer bien avant une division lancée au même cycle.</p>
+      <p>Le Cortex-A72 compte huit unités alors qu’il ne décode que trois instructions Arm par cycle. Ce n’est pas du gâchis : d’un cycle à l’autre, le mélange change. Il faut pouvoir absorber aussi bien deux additions et un chargement qu’une multiplication, une écriture et un branchement.</p>
 
-      <p>Si vous comptez les unités à droite, vous en trouverez huit. Or, le Cortex-A72 ne peut décoder que <a href="https://developer.arm.com/community/arm-community-blogs/b/architectures-and-processors-blog/posts/a-walk-through-of-the-microarchitectural-improvements-in-cortex-a72">trois instructions Arm par cycle</a>. Pourquoi avoir prévu autant d’unités ? Tout simplement parce que mes trois instructions peuvent très bien être deux additions et un chargement, puis, au cycle suivant, une multiplication, une écriture en mémoire et un branchement.</p>
+      <p>Encore faut-il que ces instructions soient indépendantes. Dans <code>a = b * c; d = a + 1;</code>, la seconde ne peut pas commencer avant que a soit connu, quel que soit le nombre d’unités libres.</p>
 
       <h3 id="speculation">Les branchements et leur prédiction</h3>
 
-      <p>Reprenons le schéma du pipeline. Supposons que l’instruction A soit un branchement conditionnel. Suivant le résultat d’un test, le CPU doit soit continuer avec B, soit sauter une cinquantaine d’instructions plus loin.</p>
+      <p>Supposons que l’instruction A soit un branchement conditionnel. L’adresse de l’instruction suivante dépend d’un test qui ne sera résolu qu’à l’étage EX, alors que le pipeline doit déjà aller chercher B. Attendre à chaque fois coûterait très cher, les branchements étant très fréquents.</p>
 
-      <p>Il y a un petit problème. Si le résultat du test n’est connu qu’à la fin de l’étage EX, il faut attendre la fin du troisième cycle pour savoir où aller chercher la prochaine instruction. Or, sur le schéma, on est déjà allé chercher B au deuxième cycle !</p>
-
-      <p>Plutôt que de laisser le pipeline se vider à chaque branchement, le CPU va donc essayer de prédire si celui-ci sera pris ou non. Il peut ainsi aller chercher les instructions qui suivent, les décoder et même commencer à les exécuter, quitte à devoir abandonner les résultats si la prédiction était mauvaise. C’est ce qu’on appelle l’exécution spéculative.</p>
+      <p>Le processeur parie donc sur un chemin et commence à l’exécuter sans attendre : c’est l’exécution spéculative.</p>
 
       <figure class="viz" id="prediction">
         <div class="viz-title">Exécution des instructions sur le chemin prédit</div>
@@ -117,37 +113,29 @@
         </svg>
       </figure>
 
-      <p>Pour faire une prédiction <i>statique</i>, on peut par exemple supposer que le programme va systématiquement sauter en arrière quand il en a l’occasion. Aussi simpliste que ça puisse paraître, c’est généralement ce qu’il fait en fin de boucle. Pour parcourir une ligne de 1 280 pixels, à raison d’un pixel par tour de boucle, ça fait déjà 1 279 bonnes réponses sur 1 280.</p>
+      <p>Si le pari est bon, les calculs sont conservés et presque aucun temps n’est perdu. Sinon, ils sont annulés et le processeur repart sur l’autre chemin. Ce coût augmente avec la profondeur du pipeline.</p>
 
-      <p>Avec une prédiction <i>dynamique</i>, le CPU tient compte de ce qui s’est passé les fois précédentes. Supposons qu’il se contente de retenir le résultat du dernier tour. Il se trompera à la sortie de ma boucle, puis à nouveau au premier tour de la ligne suivante, précisément parce qu’il vient d’en sortir ! C’est tout l’intérêt de mémoriser aussi à quel point on est sûr de sa prédiction. Après 1 279 tours de boucle, il en faudra un peu plus qu’une seule erreur pour changer d’avis.</p>
-
-      <p>C’est d’ailleurs un des inconvénients des pipelines très profonds. Plus il s’écoule de cycles avant de s’apercevoir qu’on s’est trompé, plus on risque d’avoir exécuté d’instructions pour rien.</p>
+      <p>Une prédiction statique suit une règle fixe, par exemple « un saut vers l’arrière est pris », ce qui convient bien aux boucles. Une prédiction dynamique s’appuie sur l’historique du branchement. Elle mémorise généralement aussi son degré de confiance, pour qu’une seule sortie de boucle ne suffise pas à la faire changer d’avis. Les meilleurs prédicteurs actuels ont raison dans environ 95 à 97 % des cas.</p>
 
       <h3 id="predication">Supprimer un branchement par prédication</h3>
 
-      <p>Combien de branchements y a-t-il dans <code>if (pixel &gt; 255) pixel = 255;</code> ? Un, a priori. Ça dépend en fait de la façon dont le compilateur s’y prend. Voici deux traductions possibles en assembleur Arm 64 bits, avec le pixel dans <code>w0</code> et 255 dans <code>w1</code>.</p>
+      <p>On peut parfois supprimer le branchement. Voici deux façons de plafonner un pixel à 255, avec le pixel dans <code>w0</code> et 255 dans <code>w1</code>.</p>
 
-      <pre class="snippet" id="selection" aria-label="Plafonner la valeur de w0 à celle de w1 avec un branchement, puis par sélection conditionnelle."><code><i>// Avec un branchement</i>
-<b>cmp</b>    w0, w1               <i>// Comparer le pixel au maximum</i>
-<b>b.le</b>   .suite               <i>// Si le pixel ≤ 255, sauter le mov</i>
-<b>mov</b>    w0, w1               <i>// Sinon, le ramener au maximum</i>
+      <pre class="snippet" id="selection"><code><i>// Avec un branchement</i>
+<b>cmp</b>    w0, w1
+<b>b.le</b>   .suite
+<b>mov</b>    w0, w1
 .suite:
 
 <i>// Avec une sélection conditionnelle</i>
-<b>cmp</b>    w0, w1               <i>// Même comparaison</i>
-<b>csel</b>   w0, w0, w1, le       <i>// Garder w0 si w0 ≤ w1, sinon prendre w1</i></code></pre>
+<b>cmp</b>    w0, w1
+<b>csel</b>   w0, w0, w1, le    <i>// w0 si w0 &lt;= w1, sinon w1</i></code></pre>
 
-      <p>Les deux versions font exactement le même test. Dans la première, le résultat de la comparaison détermine quelle instruction exécuter ensuite. Dans la seconde, on sait déjà que la prochaine instruction sera <code>csel</code> (<i>conditional select</i>). La seule inconnue, c’est laquelle des deux valeurs elle rangera dans <code>w0</code>.</p>
-
-      <p>On retrouve ici l’idée de la <i>prédication</i>, qui consiste à conditionner l’effet d’une instruction. En assembleur Arm 32 bits, on pouvait même ajouter la condition directement au nom de l’instruction. Après la comparaison, <code>movgt r0, r1</code> ne copie <code>r1</code> dans <code>r0</code> que si <code>r0</code> était supérieur à <code>r1</code>.</p>
-
-      <p>Dans notre exemple, les deux valeurs sont déjà disponibles. Si chacune avait nécessité une vingtaine d’instructions de calcul, il aurait sans doute été plus intéressant de garder le branchement pour ne calculer que celle dont on a besoin.</p>
+      <p>Dans la seconde version, l’instruction suivante est toujours <code>csel</code> : seule la valeur choisie change, et il n’y a plus rien à prédire. Conditionner ainsi l’effet d’une instruction s’appelle la prédication. C’est intéressant pour de petits calculs ; si chaque choix demandait des dizaines d’instructions, mieux vaudrait garder le branchement et n’en calculer qu’un.</p>
 
       <h3 id="aleas">Ordonnancement des instructions et exécution dans le désordre</h3>
 
-      <p>Pour occuper toutes les unités de notre processeur superscalaire, il faut lui trouver suffisamment d’instructions indépendantes à exécuter. Même en se limitant à une seule instruction par cycle, on va voir que ce n’est déjà pas évident.</p>
-
-      <p>Dans l’exemple ci-dessous, le <code>ldr</code> va chercher une valeur en mémoire et la range dans <code>x3</code>, un registre du CPU. La première addition a besoin de cette valeur, la deuxième pourrait très bien se faire sans. Or, sur le schéma du haut, elles attendent toutes les deux.</p>
+      <p>Quand une instruction attend un résultat, on peut occuper ce temps avec d’autres instructions qui n’en dépendent pas. Dans l’exemple suivant, <code>ldr</code> charge une valeur en mémoire dans <code>x3</code>, ce qui prend ici cinq cycles.</p>
 
       <figure class="viz" id="ordre">
         <div class="viz-title" id="code-ordre">Cinq instructions Arm, deux ordres d’exécution</div>
@@ -156,36 +144,32 @@
         </svg>
       </figure>
 
-      <p>En haut, le CPU lance les instructions dans l’ordre du programme (<i>in-order</i>). Le chargement prend ici cinq cycles. La première addition en attend donc quatre à la sortie du décodeur, empêchant au passage la deuxième d’y entrer. Ce blocage (<i>stall</i>) introduit des bulles dans le pipeline. On aurait pourtant eu le temps de faire toute la multiplication (<code>mul</code>), qui ne prend que trois cycles et ne dépend d’aucune des deux additions.</p>
+      <p>En haut, le processeur est in-order : il lance les instructions dans l’ordre du programme. La première addition attend <code>x3</code> et bloque toutes celles qui la suivent, même la multiplication qui n’a pas besoin de ce résultat. Ce blocage (stall) crée des bulles dans le pipeline.</p>
 
-      <p>Une première solution, qui m’a pas mal servi durant mon stage, consiste à intercaler la multiplication entre le chargement et la première addition. C’est aussi ce que fait le compilateur lorsqu’il choisit dans quel ordre placer les instructions. On parle d’ordonnancement statique.</p>
+      <p>On peut réécrire le code pour placer la multiplication entre le chargement et la première addition. C’est l’ordonnancement statique, fait par le compilateur ou à la main en assembleur. Sa limite : on ne sait pas toujours à l’avance combien durera un chargement, qui dépend notamment de la présence de la donnée dans le cache.</p>
 
-      <p>Seulement, au moment d’écrire ma fonction, je ne sais pas si la donnée que je demande sera déjà dans le cache du CPU ou s’il faudra aller la chercher en RAM. Le nombre de cycles que j’ai à occuper entre ces deux instructions peut donc varier considérablement d’un appel à l’autre.</p>
+      <p>En bas, le processeur réordonne lui-même les instructions pendant l’exécution. Il les garde dans une file d’attente et lance celles dont les données et l’unité d’exécution sont disponibles : c’est l’exécution dans le désordre (out-of-order, ou OoO). La séquence prend alors 13 cycles au lieu de 15. Les résultats restent validés dans l’ordre du programme.</p>
 
-      <p>En bas, c’est le CPU qui fait ce travail au fur et à mesure de l’exécution. Il garde les instructions décodées dans une file d’attente et lance celles pour lesquelles il dispose des données et d’une unité d’exécution libre. C’est l’exécution dans le désordre (<i>out-of-order</i>, ou <i>OoO</i>).</p>
+      <p>La flèche représente le forwarding : la valeur lue est transmise directement à l’addition, sans attendre son écriture dans <code>x3</code>.</p>
 
-      <p>Dans les deux cas, la première addition a lieu au huitième cycle. La flèche indique qu’on lui transmet directement la valeur qui vient d’être lue, sans attendre qu’elle soit écrite puis relue dans <code>x3</code>. C’est ce qu’on appelle le <i>forwarding</i>.</p>
-
-      <p>En bas, la multiplication se termine au même moment. On peut donc additionner les deux résultats dès le neuvième cycle, au lieu du treizième. Si vous suivez à nouveau les cases jaunes, vous verrez que le CPU valide tout de même les résultats dans l’ordre du programme.</p>
+      <p>Cette souplesse a un prix en surface et en énergie. C’est pourquoi des cœurs sobres comme le Cortex-A53 restent in-order.</p>
 
       <h3 id="renommage">Le renommage des registres</h3>
 
-      <p>Regardez maintenant les deux premières additions du programme.</p>
+      <p>Reprenons les deux premières additions de l’exemple.</p>
 
-      <pre class="snippet" id="deux-registres" aria-label="La première addition lit x1 et la suivante réutilise le même nom pour écrire son résultat."><code><b>add</b>   x3, x3, <u style="color:#a9c7ec;text-decoration-thickness:2px;text-underline-offset:.2em">x1</u>    <i>// Lit l’ancienne valeur de x1</i>
-<b>add</b>   <u style="color:#e6ac88;text-decoration-thickness:2px;text-underline-offset:.2em">x1</u>, x6, x7    <i>// Écrit la nouvelle valeur de x1</i></code></pre>
+      <pre class="snippet" id="deux-registres"><code><b>add</b>   x3, x3, <u style="color:#a9c7ec">x1</u>    <i>// lit l’ancienne valeur de x1</i>
+<b>add</b>   <u style="color:#e6ac88">x1</u>, x6, x7    <i>// écrit la nouvelle valeur de x1</i></code></pre>
 
-      <p>Sur le schéma du bas, la deuxième addition calcule la nouvelle valeur de <code>x1</code> au cinquième cycle. La première a encore besoin de l’ancienne pour son calcul au huitième. Comment fait-on pour que les deux valeurs coexistent dans le même registre ?</p>
+      <p>En out-of-order, la seconde s’exécute avant la première. Elle ne doit pourtant pas écraser la valeur de <code>x1</code> dont celle-ci a encore besoin.</p>
 
-      <p>En fait, elles sont dans deux registres différents. Le CPU dispose de plus de registres physiques qu’il ne m’en laisse voir en assembleur. Pour la première addition, il retient dans quel registre se trouve actuellement <code>x1</code>. Quand il rencontre la deuxième, il attribue au nom <code>x1</code> un nouveau registre. Les instructions suivantes utiliseront cette nouvelle correspondance. La première addition garde la sienne.</p>
+      <p>Pour cela, le processeur dispose de plus de registres physiques que de registres visibles en assembleur. À chaque écriture dans <code>x1</code>, il associe ce nom à un nouveau registre physique. Les instructions précédentes continuent de lire l’ancien, les suivantes utilisent le nouveau.</p>
 
-      <p>C’est ce qu’on appelle le renommage des registres. Il fait disparaître les fausses dépendances, celles qui ne tiennent qu’au nom donné à un registre. On aura beau renommer <code>x3</code> autant de fois qu’on voudra, la première addition devra toujours attendre que le <code>ldr</code> lui fournisse sa valeur.</p>
+      <p>Ce renommage supprime les fausses dépendances, dues uniquement à la réutilisation d’un nom. Les vraies dépendances restent : la première addition devra toujours attendre la valeur chargée par <code>ldr</code>.</p>
 
       <h3 id="neon">Les instructions vectorielles SIMD</h3>
 
-      <p>Jusqu’ici, on a consacré pas mal de matériel à chercher, dans une suite d’instructions, deux ou trois calculs que l’on pourrait faire en parallèle. Si je reviens à mon décodeur vidéo, je peux assez facilement vous en donner quelques centaines.</p>
-
-      <p>Pour reconstruire un bloc de 16 × 16 pixels, il faut ajouter à chacune des 256 valeurs prédites le résidu correspondant. Pour faire la dernière addition, je n’ai absolument pas besoin du résultat de la première. Et, à bien y regarder, je n’ai même pas besoin de préciser 256 fois au CPU que c’est une addition que je souhaite faire.</p>
+      <p>Les techniques précédentes cherchent des instructions différentes à exécuter en parallèle. En traitement vidéo, on applique souvent la même opération à beaucoup de données : reconstruire un bloc de 16 × 16 pixels demande par exemple 256 additions indépendantes.</p>
 
       <figure class="viz" id="simd">
         <!-- Comparaison inspirée de Berkeley CS 61C, printemps 2020, diapositive 31.
@@ -195,19 +179,15 @@
         </svg>
       </figure>
 
-      <p>À droite, j’ai rangé quatre valeurs prédites dans un registre et les quatre résidus dans un autre. On appelle ces groupes de valeurs des vecteurs. Une seule instruction me donne les quatre sommes, chacune à sa place dans le registre de destination. C’est ce que signifie SIMD, <i lang="en">Single Instruction, Multiple Data</i>.</p>
+      <p>Une instruction scalaire, à gauche, additionne une paire de valeurs. Une instruction SIMD (Single Instruction, Multiple Data), à droite, additionne d’un coup les éléments de deux vecteurs, chaque somme restant à sa place.</p>
 
-      <p>Au fait, quelle différence y a-t-il entre additionner deux entiers de 32 bits et additionner quatre paires d’entiers de 8 bits ?</p>
+      <p>Les éléments sont isolés les uns des autres : une retenue ne passe pas d’un pixel à son voisin. Il existe aussi des opérations saturées, qui bloquent le résultat à la valeur maximale (255 sur 8 bits non signés) au lieu de repartir de zéro.</p>
 
-      <p>Supposons que <code>a</code> et <code>e</code> occupent les 8 bits de poids faible de leurs registres respectifs et que leur somme vaille 256. Dans une addition sur 32 bits, la retenue irait ajouter 1 à <code>b + f</code>. On aurait donc modifié un pixel sous prétexte que son voisin était trop clair ! En SIMD, la retenue s’arrête à la limite de chaque élément. On peut même, avec une addition dite saturée, conserver 255 au lieu de retomber à zéro.</p>
+      <p>Avec NEON, l’extension SIMD d’Arm, un registre de 128 bits contient 16 valeurs de 8 bits, 8 de 16 bits, 4 de 32 bits ou 2 de 64 bits. Plus les données sont petites, plus on en traite à la fois. Arm propose aussi SVE, qui permet d’écrire un même code pour différentes tailles de vecteurs.</p>
 
-      <p>Avec NEON, l’extension SIMD d’Arm sur laquelle j’ai travaillé, je dispose de registres de 128 bits. Je peux donc faire en une instruction 16 additions sur 8 bits, 8 sur 16 bits, 4 sur 32 bits ou 2 sur 64 bits. Et rien n’empêche de cumuler les différentes techniques qu’on vient de voir. Sur le Cortex-A72, une addition vectorielle d’entiers prend <a href="https://documentation-service.arm.com/static/5ed75eeeca06a95ce53f93c7#page=24">trois cycles</a>, mais les deux unités de calcul vectoriel étant pipelinées, on peut en lancer deux par cycle si elles sont indépendantes.</p>
+      <p>Le SIMD n’est utilisable que si les calculs sont indépendants. Les compilateurs ont souvent du mal à le prouver à partir du code C, d’où l’intérêt d’écrire à la main les fonctions critiques d’un décodeur vidéo.</p>
 
-      <p>Arm est allé encore un peu plus loin avec SVE. On peut écrire une boucle sans connaître à l’avance la taille des vecteurs. Le même programme pourra ainsi traiter 16 octets par tour sur un CPU équipé de registres de 128 bits et 32 sur un autre équipé de registres de 256 bits.</p>
-
-      <p>Reste à savoir si les calculs sont effectivement indépendants. Si, en écrivant le premier résultat, j’écrase une valeur que je devais lire au tour de boucle suivant, faire les deux tours en parallèle change le résultat du programme. C’est entre autres ce que doit vérifier un compilateur avant de vectoriser une boucle. De mon côté, je peux aller voir comment la fonction est utilisée dans le reste du décodeur.</p>
-
-      <p><i>J’ai repris dans cette partie la progression de l’article de Jason Robert Carey Patterson, <a href="https://www.lighterra.com/papers/modernmicroprocessors/" lang="en">Modern Microprocessors</a>.</i></p>
+      <p><i>Cette partie suit la progression de l’article de Jason Robert Carey Patterson, <a href="https://www.lighterra.com/papers/modernmicroprocessors/">Modern Microprocessors</a>.</i></p>
 
       <h2 id="assembleur">L’optimisation en assembleur Arm</h2>
 
